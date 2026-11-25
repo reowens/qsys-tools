@@ -141,9 +141,25 @@ enum DataDir {
             exit(1)
         }
         dequarantineForLaunch()
+        let env = designerEnv()
+        if let refresh = Bundle.main.url(forResource: "refresh-wine-theme", withExtension: "exe") {
+            // The Wine helper waits for the first shadow window and refreshes it asynchronously.
+            // Leave the app menu shim in Designer's process only.
+            let helper = Process()
+            helper.executableURL = URL(fileURLWithPath: wine)
+            helper.arguments = [refresh.path]
+            var helperEnv = env
+            helperEnv.removeValue(forKey: "DYLD_INSERT_LIBRARIES")
+            helper.environment = helperEnv
+            do {
+                try helper.run()
+            } catch {
+                FileHandle.standardError.write(Data("q-sys-designer: theme refresh could not start: \(error)\n".utf8))
+            }
+        }
         let argv = [wine, exe] + CommandLine.arguments.dropFirst()
         let cArgv = argv.map { strdup($0) } + [UnsafeMutablePointer<CChar>?(nil)]
-        let cEnv = designerEnv().map { strdup("\($0.key)=\($0.value)") } + [UnsafeMutablePointer<CChar>?(nil)]
+        let cEnv = env.map { strdup("\($0.key)=\($0.value)") } + [UnsafeMutablePointer<CChar>?(nil)]
         execve(wine, cArgv, cEnv)
         FileHandle.standardError.write(Data("execve failed: \(String(cString: strerror(errno)))\n".utf8))
         exit(127)

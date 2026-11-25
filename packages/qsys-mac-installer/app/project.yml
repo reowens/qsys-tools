@@ -30,6 +30,9 @@ targets:
     sources:
       - path: Sources/Shared
       - path: Sources/Launcher
+      - path: Resources/bin/refresh-wine-theme.exe
+        buildPhase: resources
+        optional: true
     settings:
       base:
         PRODUCT_NAME: "Q-SYS Designer"

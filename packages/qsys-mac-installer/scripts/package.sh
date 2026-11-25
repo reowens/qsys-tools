@@ -54,6 +54,8 @@ die()  { printf '\033[1;31m[pkg] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 [ -d "$APPDIR/Resources/bin" ] && [ -d "$APPDIR/Resources/cache" ] \
   || die "app/Resources/{bin,cache} missing — run scripts/bundle-deps.sh first."
 command -v xcodegen >/dev/null 2>&1 || die "xcodegen not found (brew install xcodegen)."
+[ -f "$APPDIR/Resources/bin/refresh-wine-theme.exe" ] \
+  || die "Theme helper missing — rerun scripts/bundle-deps.sh."
 
 REAL=0
 if [ "$DEV_ID" != "-" ]; then

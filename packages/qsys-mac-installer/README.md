@@ -124,9 +124,9 @@ prebuilt prefix without the `.app` (dev/debug), use `./launch.sh`.
 
 ### Known visual limitations
 
-- **Drop shadows do not render correctly.** Designer's functional UI works, but WPF drop shadows
-  are a known cosmetic miss under the current Wine/Rosetta path
-  ([tracked here](https://github.com/reowens/qsys-tools/issues/1)).
+- **Drop shadows can render incorrectly.** The installed launcher refreshes Wine's Aero theme
+  after Designer creates a shadow window to work around the black border seen on startup dialogs.
+  Other shadow behavior is [tracked in issue #1](https://github.com/reowens/qsys-tools/issues/1).
 
 ### Opening your files — the `Z:` drive
 
@@ -181,6 +181,9 @@ errors with partial-state cleanup + resume.
 [Distribution](#distribution--signed--notarized-dmg) below.
 
 ### Native helper path
+
+`scripts/bundle-deps.sh` uses MinGW-w64 (`brew install mingw-w64`) to build the Wine theme
+helper. The installer bundles it, so only the build machine needs MinGW-w64.
 
 `scripts/bundle-deps.sh` builds native Swift ports of the former runtime Python helpers:
 `Resources/bin/qsys-assemble-msi` for MSI layout assembly and
