@@ -364,17 +364,26 @@ named `Q-SYS Designer` with `wine` as a link to it.
   Events, so automation has to find a design by its window title. `NSProcessInfo.processName` did
   not change this on macOS 27.2.
 
-## Rosetta shelf-life clock ⏳
+## Rosetta and experimental ARM64 Wine
 
-This path is **x86_64 Wine under Rosetta 2**. Per Apple's WWDC 2025 statement, Rosetta 2
-is **fully available through macOS 26 (current) and macOS 27**; from **macOS 28
-(~fall 2027)** it is reduced to a legacy-game subset and **general x86_64 translation —
-which this recipe needs — is removed.** So this free-Wine path has runway of roughly
-**18 months (through macOS 27)**, then breaks.
+The current installer uses x86_64 Wine under Rosetta. Apple says general-purpose
+Rosetta remains available through macOS 27. On macOS 28 it will be limited to
+certain older games. [Apple’s Rosetta timeline](https://support.apple.com/en-us/102527)
 
-**Rosetta-proof fallback for macOS 28+:** a **UTM virtual machine running Windows 11 ARM**
-(real Windows, no Rosetta) — slower to set up, but durable. A future ARM-native Wine build
-is the other candidate but is unproven for this app.
+Q-SYS Designer 10.5.2 launched without Rosetta on an M4 Pro running macOS 27.2.1
+using [MetalSharp Wine 9.0 (ARM64 + FEX)](https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v9.0).
+A fresh Wine prefix accepted the stock Windows x64 .NET installers. Designer opened
+a test design, saved and reopened a copy, and started Emulate with an active local QRC endpoint.
+
+On the same test design, the ARM64 build took about 20.4 seconds to reach a responsive
+window across two starts. Disabling .NET dynamic PGO brought that to about 18.9 seconds
+across two starts. The Rosetta build took 11.4 seconds in one earlier reference run.
+Sustained editing, dialog shadows, and macOS 28 compatibility still need testing.
+
+An opt-in ARM64 Wine build is under consideration for the next release. The proposed
+experiment uses a separate Wine prefix and keeps the Rosetta build as the default.
+The current release still requires Rosetta. A separate fallback is UTM with a Windows 11
+ARM guest, where Windows handles x64 app translation.
 
 ## Legal & release
 
