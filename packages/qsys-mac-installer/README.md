@@ -372,8 +372,10 @@ certain older games. [Apple’s Rosetta timeline](https://support.apple.com/en-u
 
 Q-SYS Designer 10.5.2 launched without Rosetta on an M4 Pro running macOS 27.2.1
 using [MetalSharp Wine 9.0 (ARM64 + FEX)](https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v9.0).
-A fresh Wine prefix accepted the stock Windows x64 .NET installers. Designer opened
-a test design, saved and reopened a copy, and started Emulate with an active local QRC endpoint.
+The provisioning recipe assembled Designer from the original installer in a fresh
+ARM64 Wine prefix and installed the stock Windows x64 .NET runtimes. Designer
+saved and reopened a larger design and passed the local Emulate and QRC smoke tests.
+Switching between ARM64 Wine and Rosetta worked with separate test prefixes.
 
 On the same test design, the ARM64 build took about 20.4 seconds to reach a responsive
 window across two starts. Disabling .NET dynamic PGO brought that to about 18.9 seconds
