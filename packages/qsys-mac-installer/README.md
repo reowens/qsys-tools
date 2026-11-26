@@ -398,6 +398,8 @@ runs one Designer session in the terminal. To switch back, quit that session and
 regular Q-SYS Designer app. The standard installer and launcher use Rosetta by default.
 The experiment uses the default .NET PGO settings. The latest published DMG predates these
 commands. To test a development DMG using the npm CLI, pass `--dmg /path/to/build.dmg`.
+The development build opened a design, but Designer hit a file-watcher exception
+when closing it. Clean shutdown is still a release gate for the experiment.
 
 A separate fallback is UTM with a Windows 11 ARM guest, where Windows handles x64 app translation.
 
