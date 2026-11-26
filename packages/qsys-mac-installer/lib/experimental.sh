@@ -28,7 +28,7 @@ install_experimental() {
   /usr/bin/ditto "$source_app" "$stage/$runtime"
   /usr/bin/codesign --verify --deep --strict "$stage/$runtime" || die "The MetalSharp Wine signature did not verify."
   /usr/bin/codesign --verify \
-    -R 'anchor apple generic and certificate leaf[subject.OU] = "TQK8H7V7RP" and identifier "com.metalsharp.wine"' \
+    -R '=anchor apple generic and certificate leaf[subject.OU] = "TQK8H7V7RP" and identifier "com.metalsharp.wine"' \
     "$stage/$runtime" || die "The signed app is not from the expected MetalSharp publisher."
   /usr/sbin/spctl --assess --type execute "$stage/$runtime" || die "Gatekeeper rejected MetalSharp Wine."
   [ "$(/usr/bin/plutil -extract CFBundleShortVersionString raw -o - "$stage/$runtime/Contents/Info.plist")" = 9.0 ] \
