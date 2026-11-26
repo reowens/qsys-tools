@@ -69,6 +69,12 @@ For release testing, point the bootstrapper at a locally built DMG:
 npx qsys-mac --dmg packages/qsys-mac-installer/dist/qsys-mac-installer.dmg status
 ```
 
+Development DMGs with ARM64 Wine support also accept `install-experimental`
+and `launch-experimental`. The published DMG pinned above predates these commands.
+The experiment requires a separately downloaded, signed ARM64 MetalSharp Wine 9.0 app
+and uses a separate Wine prefix. See the installer README for the commands and
+the [upstream download](https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v9.0).
+
 Local DMG overrides are not checksum-verified.
 
 ## Source Checkout

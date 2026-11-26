@@ -382,10 +382,24 @@ window across two starts. Disabling .NET dynamic PGO brought that to about 18.9 
 across two starts. The Rosetta build took 11.4 seconds in one earlier reference run.
 Sustained editing, dialog shadows, and macOS 28 compatibility still need testing.
 
-An opt-in ARM64 Wine build is under consideration for the next release. The proposed
-experiment uses a separate Wine prefix and keeps the Rosetta build as the default.
-The current release still requires Rosetta. A separate fallback is UTM with a Windows 11
-ARM guest, where Windows handles x64 app translation.
+### Try ARM64 Wine + FEX
+
+In builds with experimental support, extract the signed ARM64 `MetalSharp-Wine.app`
+from the 9.0 release above. Run these commands from a Mac desktop session.
+
+```sh
+qsys-mac install-experimental "/path/to/Q-SYS Designer Installer.exe" "/path/to/MetalSharp-Wine.app"
+qsys-mac launch-experimental "/path/to/design.qsys"
+```
+
+The installer copies the signed app as supplied and provisions a separate prefix under
+`~/Library/Application Support/Q-SYS Designer ARM64 Experimental`. The launch command
+runs one Designer session in the terminal. To switch back, quit that session and open the
+regular Q-SYS Designer app. The standard installer and launcher use Rosetta by default.
+The experiment uses the default .NET PGO settings. The latest published DMG predates these
+commands. To test a development DMG using the npm CLI, pass `--dmg /path/to/build.dmg`.
+
+A separate fallback is UTM with a Windows 11 ARM guest, where Windows handles x64 app translation.
 
 ## Legal & release
 

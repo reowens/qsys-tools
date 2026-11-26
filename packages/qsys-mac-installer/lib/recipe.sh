@@ -84,6 +84,13 @@ set_dotnet_profile 10
 : "${CACHE:=$WRAP_HOME/cache}"                  # bundled (Tier B) deps live here; override to the app's Resources/cache
 WINEDIR="$WINE_APP/Contents/Resources/wine"
 WINE="$WINEDIR/bin/wine"
+WINESERVER="$WINEDIR/bin/wineserver"
+if [ "${QSYS_ARM64_EXPERIMENTAL:-0}" = 1 ]; then
+  WINE_APP="$WRAP_HOME/MetalSharp-Wine.app"
+  WINEDIR="$WINE_APP/Contents/MacOS"
+  WINE="$WINEDIR/wine"
+  WINESERVER="$WINEDIR/wineserver"
+fi
 # Naming: renaming bin/wine does NOT change what macOS shows — wine re-execs into
 # its core image at lib/wine/x86_64-unix/wine and the OS keys identity on that
 # (verified 3 ways + Wine source). The bold MENU-BAR name is AppKit's applicationName,
@@ -139,7 +146,7 @@ run_dotnet_installer() {  # $1 = human label  $2 = installer path
   while [ ! -f "$status_file" ]; do
     if [ "$elapsed" -ge "$timeout" ]; then
       warn "$label runtime installer did not exit after ${timeout}s; stopping Wine for this prefix."
-      [ -x "$WINEDIR/bin/wineserver" ] && "$WINEDIR/bin/wineserver" -k >/dev/null 2>&1 || true
+      [ -x "$WINESERVER" ] && "$WINESERVER" -k >/dev/null 2>&1 || true
       kill_process_tree "$pid"
       wait "$pid" 2>/dev/null || true
       rm -f "$status_file"
@@ -179,11 +186,11 @@ kill_process_tree() {  # $1 = root pid; TERM then KILL the original descendants 
 }
 
 stop_wine_for_prefix() {
-  [ -x "$WINEDIR/bin/wineserver" ] && WINEPREFIX="$WINEPREFIX" "$WINEDIR/bin/wineserver" -k >/dev/null 2>&1 || true
+  [ -x "$WINESERVER" ] && WINEPREFIX="$WINEPREFIX" "$WINESERVER" -k >/dev/null 2>&1 || true
 }
 
 start_wine_reaper() {  # $1 = watched pid; runs wineserver -k after that pid exits
-  local watched="$1" wineserver="${2:-$WINEDIR/bin/wineserver}" prefix="${WINEPREFIX:-}"
+  local watched="$1" wineserver="${2:-$WINESERVER}" prefix="${WINEPREFIX:-}"
   [ -n "$watched" ] || return 0
   (
     trap '' INT TERM HUP
@@ -240,7 +247,9 @@ preflight() {
   fi
   command -v curl >/dev/null 2>&1 || die "curl missing."
   command -v wrestool >/dev/null 2>&1 || warn "icoutils missing (brew install icoutils) — the app will use a generic icon."
-  /usr/bin/pgrep -q oahd 2>/dev/null || warn "Rosetta 2 may not be installed. Install:  softwareupdate --install-rosetta --agree-to-license"
+  if [ "${QSYS_ARM64_EXPERIMENTAL:-0}" != 1 ]; then
+    /usr/bin/pgrep -q oahd 2>/dev/null || warn "Rosetta 2 may not be installed. Install:  softwareupdate --install-rosetta --agree-to-license"
+  fi
   if is_headless_ssh; then die "Headless SSH session detected (no user owns the GUI console) — the .NET installer needs a macOS GUI (Aqua) session to create its window, which Wine's winemac.drv can't reach over SSH (nodrv_CreateWindow); provisioning would download the runtime and then fail. Provision from the desktop, or from a Terminal inside a logged-in GUI session. If a GUI session really is reachable (e.g. screen sharing), re-run with QSYS_ASSUME_GUI=1."; fi
 }
 

@@ -62,6 +62,8 @@ const usage = `qsys-mac ${CLI_VERSION}
 
 Usage:
   qsys-mac install <Q-SYS Designer Installer*.exe> [--dmg <path>]
+  qsys-mac install-experimental <installer.exe> <MetalSharp-Wine.app> [--dmg <path>]
+  qsys-mac launch-experimental [design.qsys] [--dmg <path>]
   qsys-mac status [--dmg <path>]
   qsys-mac doctor [--dmg <path>]
   qsys-mac remove [--dmg <path>]
@@ -154,6 +156,17 @@ export async function runBootstrapper(
     }
     await access(installer);
     helperArgs.push('install', installer);
+  } else if (command === 'install-experimental' || command === 'launch-experimental') {
+    const expected = command === 'install-experimental' ? 2 : 1;
+    if (parsed.positionals.length > expected ||
+        (command === 'install-experimental' && parsed.positionals.length !== expected)) {
+      throw new UsageError(command === 'install-experimental'
+        ? 'usage: qsys-mac install-experimental <installer.exe> <MetalSharp-Wine.app>'
+        : 'usage: qsys-mac launch-experimental [design.qsys]');
+    }
+    const inputs = parsed.positionals.map(input => path.resolve(input));
+    for (const input of inputs) await access(input);
+    helperArgs.push(command, ...inputs);
   } else if (command === 'status') {
     if (parsed.positionals.length !== 0) throw new UsageError('usage: qsys-mac status');
     helperArgs.push('status');

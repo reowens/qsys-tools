@@ -160,8 +160,19 @@ async function main(): Promise<void> {
     const code = await runCli(['--dmg', localDmg, 'doctor'], runtime);
     assert.equal(code, 0);
     assert.deepEqual(helperCalls, [['doctor']]);
+
+    const installer = path.join(home, 'Designer Installer.exe');
+    const wine = path.join(home, 'MetalSharp-Wine.app');
+    const design = path.join(home, 'Test Design.qsys');
+    await writeFile(installer, 'installer');
+    await mkdir(wine);
+    await writeFile(design, 'design');
+    assert.equal(await runCli(['--dmg', localDmg, 'install-experimental', installer], runtime), 2);
+    assert.equal(await runCli(['--dmg', localDmg, 'install-experimental', installer, wine], runtime), 0);
+    assert.equal(await runCli(['--dmg', localDmg, 'launch-experimental', design], runtime), 0);
+    assert.deepEqual(helperCalls, [['doctor'], ['install-experimental', installer, wine], ['launch-experimental', design]]);
     await rm(home, { recursive: true, force: true });
-    ok('doctor command delegates to bundled helper');
+    ok('doctor and experimental commands delegate to bundled helper');
   }
 
   console.log(`\n${pass} qsys-mac bootstrapper assertions passed.`);

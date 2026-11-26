@@ -98,7 +98,11 @@ preflight
 check_disk_space "$INSTALLER"
 
 emit_step "Setting up Wine" wine
-ensure_wine            # extracts/uses the (bundled, Tier B) Wine into $WINE_APP
+if [ "${QSYS_ARM64_EXPERIMENTAL:-0}" = 1 ]; then
+  [ -x "$WINE" ] && [ -x "$WINESERVER" ] || die "Signed ARM64 runtime is missing."
+else
+  ensure_wine            # extracts/uses the (bundled, Tier B) Wine into $WINE_APP
+fi
 
 emit_step "Initializing the Windows environment" prefix
 init_prefix
@@ -116,6 +120,7 @@ install_dotnet         # selects .NET 8/10 from the assembled runtimeconfig
 emit_step "Finishing up" finalize
 apply_prefix_tweaks
 check_hosts
+if [ "${QSYS_ARM64_EXPERIMENTAL:-0}" != 1 ]; then
 say "compiling the app-menu shim…"
 compile_app_menu_shim "$WRAP_HOME/appmenu.dylib" || warn "shim compile failed — menu will be sparse"
 say "setting the menu-bar app name…"
@@ -137,6 +142,7 @@ extract_app_icon "$WRAP_HOME/QSYSDesigner.icns" || warn "icon extraction failed 
 # clearing quarantine here is correct (same reason Wine's own dylibs need it).
 say "Preparing the installed runtime for first launch…"
 xattr -dr com.apple.quarantine "$WRAP_HOME" 2>/dev/null || true
+fi
 stop_wine_for_prefix
 
 # Schema stamp BEFORE the .provisioned marker: a kill between the two writes leaves an

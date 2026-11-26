@@ -307,8 +307,20 @@ cmd_doctor() {
   printf '  %-22s : %s (%s)\n' 'Legacy debug log' "$(yn_exists "$LEGACY_LOG_FILE")" "$LEGACY_LOG_FILE"
 }
 
+cmd_experimental() {
+  [ "$(/usr/bin/uname -s)" = Darwin ] && [ "$(/usr/bin/uname -m)" = arm64 ] \
+    || die "The ARM64 experiment requires an Apple Silicon Mac."
+  local support="$HOME/Library/Application Support"
+  /bin/mkdir -p "$support" || die "Cannot create Application Support."
+  /usr/bin/lockf -k -t 0 "$support/.qsys-designer-arm64-experimental.lock" \
+    /usr/bin/env -i HOME="$HOME" USER="${USER:-}" LOGNAME="${LOGNAME:-}" TMPDIR="${TMPDIR:-}" \
+    QSYS_RES="$RES" PATH="$RES/bin:/usr/bin:/bin:/usr/sbin:/sbin" \
+    /bin/bash "$RES/lib/experimental.sh" "$@"
+}
+
 case "${1:-}" in
   install)          shift; cmd_install "$@" ;;
+  install-experimental|launch-experimental) cmd_experimental "$@" ;;
   remove|uninstall) cmd_remove ;;
   status)           cmd_status ;;
   doctor)           cmd_doctor ;;
@@ -319,6 +331,8 @@ qsys-mac — Q-SYS Designer macOS wrapper CLI
   qsys-mac remove                                    uninstall (app + data dir, orphan-safe)
   qsys-mac status                                    show install state
   qsys-mac doctor                                    print support diagnostics
+  qsys-mac install-experimental <installer.exe> <MetalSharp-Wine.app>
+  qsys-mac launch-experimental [design.qsys]
 Run it from the installer app's Contents/Resources, or set QSYS_RES to that dir.
 EOF
     exit 2 ;;
