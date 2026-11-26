@@ -22,9 +22,10 @@ redistributed here.
 | **libgsf** | 1.14.58 | structured-file runtime library used by `libmsi` | LGPL-2.1-only |
 | **GNU libintl** (`gettext`) | 1.0 | localization runtime used by GLib/libgsf | LGPL-2.1-or-later |
 | **PCRE2** | 10.47 | regular expression runtime used by GLib | BSD-3-Clause WITH PCRE2-exception |
+| **Harmony** | 2.4.2 | in-memory guard for Designer 10.5.2 file-watcher callbacks on experimental ARM64 Wine | MIT, with bundled MonoMod, Cecil, and iced notices |
 
-Each is invoked as a separate process during setup (mere aggregation). The installer's original
-source code is licensed **MIT** (see the project `LICENSE` and README).
+The installer's original source code is licensed **MIT** (see the project `LICENSE` and README).
+Harmony and its bundled components are documented in `licenses/MIT-quit-guard-dependencies.txt`.
 
 ## Written offer of source code (GPL components)
 

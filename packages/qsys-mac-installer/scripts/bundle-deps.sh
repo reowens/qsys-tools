@@ -24,6 +24,7 @@ command -v install_name_tool >/dev/null 2>&1 || die "install_name_tool missing �
 command -v clang   >/dev/null 2>&1 || die "clang missing — needed to pre-compile the shims (build machine only)."
 command -v swiftc  >/dev/null 2>&1 || die "swiftc missing — needed to pre-compile native helpers (build machine only)."
 command -v python3 >/dev/null 2>&1 || die "python3 missing — needed to pre-patch the loader (build machine only)."
+command -v dotnet >/dev/null 2>&1 || die ".NET 10 SDK missing — needed to build the experimental quit guard."
 command -v x86_64-w64-mingw32-gcc >/dev/null 2>&1 || die "MinGW missing — brew install mingw-w64 (build machine only)."
 
 mkdir -p "$BIN" "$CACHE_OUT"
@@ -184,6 +185,11 @@ codesign --force -s - "$BIN/qsys-rename-font-family" >/dev/null 2>&1 || true
 say "helper ← refresh-wine-theme.exe"
 x86_64-w64-mingw32-gcc -Os -s -o "$BIN/refresh-wine-theme.exe" \
   "$RECIPE_DIR/refresh-wine-theme.c" -luxtheme -luser32
+
+say "helper ← QsysDesignerQuitGuard.dll"
+dotnet build "$HERE/quit-guard/QsysDesignerQuitGuard.csproj" -c Release -p:RestoreLockedMode=true
+GUARD_OUT="$HERE/quit-guard/bin/Release/net10.0-windows"
+cp -f "$GUARD_OUT/QsysDesignerQuitGuard.dll" "$GUARD_OUT/0Harmony.dll" "$BIN/"
 
 # ----------------------------------------------------------------------------
 # 4. Pre-compile the in-process shims (universal: arm64 native + the x86_64 slice

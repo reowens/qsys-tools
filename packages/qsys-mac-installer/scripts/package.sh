@@ -56,6 +56,8 @@ die()  { printf '\033[1;31m[pkg] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 command -v xcodegen >/dev/null 2>&1 || die "xcodegen not found (brew install xcodegen)."
 [ -f "$APPDIR/Resources/bin/refresh-wine-theme.exe" ] \
   || die "Theme helper missing — rerun scripts/bundle-deps.sh."
+[ -f "$APPDIR/Resources/bin/QsysDesignerQuitGuard.dll" ] && [ -f "$APPDIR/Resources/bin/0Harmony.dll" ] \
+  || die "Experimental quit guard is missing — rerun scripts/bundle-deps.sh."
 
 REAL=0
 if [ "$DEV_ID" != "-" ]; then
@@ -175,7 +177,7 @@ cp "$ROOT/THIRD-PARTY-NOTICES.md" "$STAGE/THIRD-PARTY-NOTICES.md" \
 cp "$ROOT/LICENSE" "$STAGE/LICENSE" \
   || die "LICENSE missing — the dmg must carry the wrapper's MIT license text."
 mkdir -p "$STAGE/licenses"
-for _lic in GPL-2.0.txt GPL-3.0.txt LGPL-2.1.txt MIT-dotnet.txt libpng-LICENSE.txt PCRE2-LICENCE.md; do
+for _lic in GPL-2.0.txt GPL-3.0.txt LGPL-2.1.txt MIT-dotnet.txt libpng-LICENSE.txt PCRE2-LICENCE.md MIT-quit-guard-dependencies.txt; do
   cp "$ROOT/licenses/$_lic" "$STAGE/licenses/$_lic" \
     || die "licenses/$_lic missing — the dmg must ship every bundled component's full license text."
 done

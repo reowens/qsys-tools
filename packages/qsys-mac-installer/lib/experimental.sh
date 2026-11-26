@@ -53,7 +53,7 @@ install_experimental() {
 launch_experimental() {
   [ -f "$root/.provisioned" ] || die "Run qsys-mac install-experimental first."
   export WINEPREFIX="$root/prefix"
-  local bin="$root/$runtime/Contents/MacOS" exe design
+  local bin="$root/$runtime/Contents/MacOS" exe design guard_path designer_hash
   exe="$WINEPREFIX/drive_c/QSC/Q-Sys Designer/Q-Sys Designer.exe"
   [ -f "$exe" ] && [ -x "$bin/wine" ] || die "Experimental Designer installation is incomplete."
   if [ "$#" -eq 1 ]; then
@@ -64,6 +64,15 @@ launch_experimental() {
   export DOTNET_ROOT_X64='C:\Program Files\dotnet' DOTNET_ROOT='C:\Program Files\dotnet'
   export DOTNET_EnableWriteXorExecute=0 LIBGL_ALWAYS_SOFTWARE=1 GRAPHICS_BACKEND=wine
   export WINEDEBUG=fixme-all,err-all WINEDLLOVERRIDES='mshtml=d;mountmgr.sys=d'
+  # The quit guard was qualified against this exact Designer 10.5.2 assembly.
+  guard_path="$res/bin/QsysDesignerQuitGuard.dll"
+  if [ -f "$guard_path" ]; then
+    designer_hash="$(/usr/bin/shasum -a 256 "${exe%.exe}.dll")"
+    if [ "${designer_hash%% *}" = 973335cf7469a2036f898c96cd74264eb90d08305b482b5ef10cb278fffa2f51 ]; then
+      guard_path="$(cd "$(dirname "$guard_path")" && pwd -P)/$(basename "$guard_path")"
+      export DOTNET_STARTUP_HOOKS="Z:${guard_path//\//\\}"
+    fi
+  fi
   trap '"$root/$runtime/Contents/MacOS/wineserver" -k >/dev/null 2>&1 || true' EXIT
   "$bin/wine" "$exe" "$@"
 }
