@@ -378,10 +378,31 @@ class Smoke:
     def save(self):
         if self.saved.exists():
             raise RuntimeError('Refusing to overwrite an existing smoke output; use a fresh work volume')
+        before = set(self.clients())
+        designer_pid = self.run(['xdotool', 'getwindowpid', self.window], check=False).strip()
+        confirmed_version_mismatch = False
+
+        def saved_file_ready():
+            nonlocal confirmed_version_mismatch
+            if self.saved.is_file() and self.saved.stat().st_size > 64:
+                return True
+            if not confirmed_version_mismatch and designer_pid.isdigit():
+                for window in self.windows(r'^Version Mismatch$'):
+                    if window in before:
+                        continue
+                    prompt_pid = self.run(['xdotool', 'getwindowpid', window], check=False).strip()
+                    if prompt_pid == designer_pid:
+                        self.activate(window)
+                        self.key('Return')
+                        confirmed_version_mismatch = True
+                        break
+            return False
+
         self.key('Return')
-        wait_for(lambda: self.saved.is_file() and self.saved.stat().st_size > 64, 30, 'Save dialog did not create a nonempty .qsys')
+        wait_for(saved_file_ready, 30, 'Save dialog did not create a nonempty .qsys')
         wait_for(lambda: self.saved.stem.casefold() in self.title(self.window).casefold(), 20, 'Document title did not reflect saved path')
-        return {'bytes': self.saved.stat().st_size, 'sha256': hashlib.sha256(self.saved.read_bytes()).hexdigest()}
+        return {'bytes': self.saved.stat().st_size, 'sha256': hashlib.sha256(self.saved.read_bytes()).hexdigest(),
+                'confirmedVersionMismatch': confirmed_version_mismatch}
 
     def reopen(self):
         self.key('Return')
@@ -415,15 +436,17 @@ class Smoke:
         if listening():
             raise RuntimeError('QRC port already listening before Emulate; refusing an ambiguous target')
         installation = self.result['versions'].get('installation', {})
-        if installation.get('designer') != '10.5.1' or installation.get('scale_percent') != 100:
-            raise RuntimeError('File-menu automation requires Designer 10.5.1 at 100% scale')
+        if installation.get('designer') not in ('10.5.1', '10.5.2') or installation.get('scale_percent') != 100:
+            raise RuntimeError('File-menu automation requires Designer 10.5.1 or 10.5.2 at 100% scale')
         self.activate(self.window)
-        # Function keys are not reliably routed through this Wine/WPF desktop.
-        # Open the pinned layout's File menu and use its Emulate access key.
-        # A click/key sequence is not a pass: the actual listener and the QRC
+        # Use the pinned File menu layout; function keys are unreliable under Wine.
+        # Clicking the menu is not a pass: the actual listener and the QRC
         # helper's IsEmulator/read/write assertions remain the acceptance gates.
         self.run(['xdotool', 'mousemove', '--window', self.window, '18', '41', 'click', '1'])
-        self.key('e')
+        if installation['designer'] == '10.5.1':
+            self.key('e')
+        else:
+            self.run(['xdotool', 'mousemove', '--window', self.window, '58', '272', 'click', '1'])
         try:
             wait_for(listening, 90, 'File > Emulate did not start local QRC')
         except RuntimeError:
@@ -440,7 +463,7 @@ class Smoke:
                 pass
             raise
         self.emulated = True
-        return {'host': '127.0.0.1', 'port': 1710, 'inputMethod': 'File > Emulate access key',
+        return {'host': '127.0.0.1', 'port': 1710, 'inputMethod': 'File > Emulate',
                 'guard': 'QRC case must additionally verify IsEmulator'}
 
     def qrc(self):
