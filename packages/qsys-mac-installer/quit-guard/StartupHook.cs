@@ -73,10 +73,15 @@ public static class StartupHook
     {
         if (__exception is null) return null;
         var dispatcher = Volatile.Read(ref observedDispatcher);
-        if (dispatcher?.HasShutdownStarted != true && dispatcher?.HasShutdownFinished != true)
+        if (dispatcher is null) return __exception;
+
+        // WPF clears Application.Current in Application.DoShutdown before it
+        // shuts down the dispatcher. A watcher can run in that interval.
+        bool applicationExited = Application.Current is null;
+        if (!applicationExited && !dispatcher.HasShutdownStarted && !dispatcher.HasShutdownFinished)
             return __exception;
         bool shutdownRace =
-            (__exception is NullReferenceException && Application.Current is null) ||
+            (__exception is NullReferenceException && applicationExited) ||
             (__exception is TaskCanceledException &&
              __exception.StackTrace?.Contains("System.Windows.Threading.Dispatcher", StringComparison.Ordinal) == true);
         if (!shutdownRace) return __exception;
