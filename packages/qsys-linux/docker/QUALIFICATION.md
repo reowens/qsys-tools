@@ -1,6 +1,6 @@
 # Execution qualification
 
-Run new Linux qualification in an isolated container with its own display. Use the Air for the Apple Silicon host row. Historical results apply to the hosts on which they ran.
+Run new workspace Linux qualification in isolated containers on p3 with their own display. Apple Silicon Docker qualification is deferred until an eligible host is available. Historical results apply to the hosts on which they ran.
 
 The source checkout's `docker:smoke` runner supports native amd64 execution and
 an explicit experimental `hybrid-qemu` mode on ARM64 engines. Both use the same
