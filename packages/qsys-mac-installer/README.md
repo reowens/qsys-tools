@@ -1,5 +1,7 @@
 # Q-SYS Designer on macOS — BYO-installer wrapper
 
+For workspace validation, use the Air and a disposable macOS prefix. Run Linux compatibility checks in a separate container.
+
 Run QSC's **Q-SYS Designer** (Windows-only) on Apple Silicon macOS, using a **free**
 Wine build. This repo is a **recipe** — it contains **zero QSC bytes**. You bring your
 own free Designer installer (a "BYO" download from qsys.com); the wrapper extracts it,
