@@ -26,6 +26,28 @@ class ReceiptTests(unittest.TestCase):
             self.assertEqual(app.dialog_window, '200')
             app.activate.assert_called_with('200')
 
+    def test_save_confirms_only_a_new_version_prompt_from_designer(self):
+        import argparse
+        with tempfile.TemporaryDirectory() as tmp:
+            app = smoke.Smoke(argparse.Namespace(artifacts=Path(tmp), profile='basic', design=None))
+            app.saved = Path(tmp) / 'saved.qsys'
+            app.window = '100'
+            app.clients = Mock(return_value=['100', '200'])
+            app.windows = Mock(return_value=['200', '300', '400'])
+            app.run = Mock(side_effect=['42', '99', '42'])
+            app.title = Mock(return_value='saved - Q-SYS Designer')
+            app.activate = Mock()
+
+            def key(_):
+                if app.activate.called:
+                    app.saved.write_bytes(b'design' * 20)
+
+            app.key = Mock(side_effect=key)
+            self.assertTrue(app.save()['confirmedVersionMismatch'])
+            app.windows.assert_called_once_with(r'^Version Mismatch$')
+            app.activate.assert_called_once_with('400')
+            self.assertEqual(app.key.call_count, 2)
+
     def test_basic_launch_is_explicitly_reduced(self):
         cases = [{'name': name, 'status': 'passed'} for name in smoke.REQUIRED_BASIC]
         cases += [{'name': name, 'status': 'skipped'} for name in (*smoke.FIXTURE_CASES, *smoke.FULL_GAPS)]
