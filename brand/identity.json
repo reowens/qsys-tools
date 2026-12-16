@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "id": "qsys",
+  "name": "qsys-tools",
+  "repository": "https://github.com/reowens/qsys-tools",
+  "tagline": "Control Q-SYS from your shell, your code or an AI agent.",
+  "descriptor": "Q-SYS control from the shell",
+  "install": "npx qsys-cli status",
+  "disclaimer": "Independent open-source project. Not affiliated with QSC."
+}

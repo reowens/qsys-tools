@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="qsys-tools">
+  <rect width="512" height="512" rx="112" fill="#2B3038"/>
+  <!-- Three rails, with the active channel raised above its neighbours. -->
+  <g stroke-width="36" stroke-linecap="round">
+    <path d="M144 128V384M368 128V384" stroke="#DAE0EA"/>
+    <path d="M256 96V416" stroke="#AB92FF"/>
+  </g>
+  <g stroke="#2B3038" stroke-width="16" fill="#DAE0EA">
+    <rect x="88" y="256" width="112" height="88" rx="25"/>
+    <rect x="200" y="144" width="112" height="88" rx="25" fill="#AB92FF"/>
+    <rect x="312" y="216" width="112" height="88" rx="25"/>
+  </g>
+</svg>
