@@ -10,7 +10,7 @@
 #   scripts/test-live.sh setup <Designer installer .exe>   once: provision the test copy
 #   scripts/test-live.sh run <design.qsys>                 each time: pass or fail for every case
 #   scripts/test-live.sh multi <design.qsys> [group]...    longer, for several designs at once. Groups:
-#                                                          crash orders edit emulate recent. Default: all
+#                                                          crash orders reopen edit emulate recent. Default: all
 #   scripts/test-live.sh remove                            delete the test copy
 #
 # QSYS_RES   an installer app's Contents/Resources, for setup. Default: app/Resources here.
@@ -241,6 +241,23 @@ ends_alone() {   # how, name
 }
 close_in_order() { local name; open_three || return 1; for name in "$@"; do ends_alone close "$name" || return 1; done; all_gone; }
 kill_then_close() { open_three && ends_alone kill "$1" && ends_alone close "$2" && ends_alone close "$3" && all_gone; }
+kill_server_too() {   # nothing is left to tell Wine's other processes to stop
+  open_first a && sleep 10 || return 1   # until the browser helpers are up
+  note_processes "before killing the design and wineserver"
+  # shellcheck disable=SC2046
+  kill -9 $(designers) $(processes | awk '/bin\/wineserver/ { print $1 }')
+  sleep 1; note_processes "just after killing the design and wineserver"
+  all_gone
+}
+# macOS sends an opened file to whichever process is registered, and that one may be about to exit.
+reopen_after() {   # seconds to wait once the last Designer has gone
+  open_first a && open -a "$APP" "$D/c.qsys" && loads c && until_ok 20 has_design c || return 1
+  quit; until_ok 30 no_designers || return 1
+  forget; sleep "$1"
+  note "reopening after $1 s: $(processes | cut -c1-120 | grep -- --reap | tr '\n' ';')"
+  open -a "$APP" "$D/a.qsys" 2>> "$LIVE/multi.log" || { note "macOS refused the file"; return 1; }
+  loads a
+}
 kill_only() { open_first a && ends_alone kill a && all_gone; }
 
 # Run scripts/live/drive.c inside the test copy's Wine.
@@ -308,6 +325,11 @@ crash_group() {
   check "killing the first of 3 designs leaves the others, and nothing after them" kill_then_close a "b spaces é" c
   check "killing a later design does the same" kill_then_close c a "b spaces é"
   check "killing the only design leaves nothing" kill_only
+  check "killing the only design and wineserver leaves nothing" kill_server_too
+}
+reopen_group() {
+  local delay
+  for delay in 0 0.4 0.8 1.3; do check "a design opened $delay s after the last 2 close" reopen_after "$delay"; done
 }
 orders_group() {
   local b="b spaces é"
@@ -331,9 +353,9 @@ recent_group() {
 multi() {
   local group groups
   DESIGN="$1"; shift
-  if [ $# = 0 ]; then groups="crash orders edit emulate recent"; else groups="$*"; fi
+  if [ $# = 0 ]; then groups="crash orders reopen edit emulate recent"; else groups="$*"; fi
   for group in $groups; do case "$group" in
-    crash|orders) ;;
+    crash|orders|reopen) ;;
     edit|emulate|recent)
       command -v x86_64-w64-mingw32-gcc >/dev/null || die "$group needs mingw-w64 (brew install mingw-w64)." ;;
     *) die "no such group: $group" ;;
@@ -393,7 +415,7 @@ remove() {
 
 case "${1:-}:$#" in
   setup:2|run:2) "$1" "$2" ;;
-  multi:[2-7]) shift; multi "$@" ;;
+  multi:[2-8]) shift; multi "$@" ;;
   remove:1) remove ;;
   *) sed -n '5,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
