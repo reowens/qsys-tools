@@ -20,7 +20,10 @@
 # Credentials — supplied at run time; nothing here is committed:
 #   DEV_ID          "Developer ID Application: Robert Owens (7GSPYYN5X8)"  (name or 40-char hash)
 #                   Default "-" = ad-hoc → a DRY run that proves build+embed+sign+dmg without a cert.
-#   NOTARY_PROFILE  a stored `xcrun notarytool store-credentials <name>` profile. Unset = sign-only.
+#   NOTARY_KEY, NOTARY_KEY_ID, NOTARY_ISSUER
+#                   an App Store Connect API key: the .p8 file's path, its key ID and its issuer ID.
+#   NOTARY_PROFILE  or a stored `xcrun notarytool store-credentials <name>` profile.
+#                   Neither set = sign-only.
 #
 # Prereq: run scripts/bundle-deps.sh once to populate app/Resources/{bin,cache}.
 #
@@ -37,6 +40,7 @@ ENTITLEMENTS="${ENTITLEMENTS:-$APPDIR/QSYSDesigner.entitlements}"            # l
 INSTALLER_ENTITLEMENTS="${INSTALLER_ENTITLEMENTS:-$APPDIR/Installer.entitlements}"  # installer: minimal (A6)
 DEV_ID="${DEV_ID:--}"                       # "-" = ad-hoc (dry run)
 NOTARY_PROFILE="${NOTARY_PROFILE:-}"
+NOTARY=()                                    # notarytool's credential arguments; empty = sign-only
 TEAM_ID="${TEAM_ID:-7GSPYYN5X8}"
 DIST="${DIST:-$ROOT/dist}"
 BUILD="$APPDIR/app/build"                    # gitignored build output (matches the dev convention)
@@ -58,6 +62,16 @@ command -v xcodegen >/dev/null 2>&1 || die "xcodegen not found (brew install xco
   || die "Theme helper missing — rerun scripts/bundle-deps.sh."
 [ -f "$APPDIR/Resources/bin/QsysDesignerQuitGuard.dll" ] && [ -f "$APPDIR/Resources/bin/0Harmony.dll" ] \
   || die "Experimental quit guard is missing — rerun scripts/bundle-deps.sh."
+
+if [ -n "${NOTARY_KEY:-}${NOTARY_KEY_ID:-}${NOTARY_ISSUER:-}" ]; then
+  [ -n "${NOTARY_KEY:-}" ] && [ -n "${NOTARY_KEY_ID:-}" ] && [ -n "${NOTARY_ISSUER:-}" ] \
+    || die "Set NOTARY_KEY, NOTARY_KEY_ID and NOTARY_ISSUER together."
+  [ -z "$NOTARY_PROFILE" ] || die "Set either the NOTARY_KEY values or NOTARY_PROFILE, not both."
+  [ -r "$NOTARY_KEY" ] || die "NOTARY_KEY is not a readable file: $NOTARY_KEY"
+  NOTARY=(--key "$NOTARY_KEY" --key-id "$NOTARY_KEY_ID" --issuer "$NOTARY_ISSUER")
+elif [ -n "$NOTARY_PROFILE" ]; then
+  NOTARY=(--keychain-profile "$NOTARY_PROFILE")
+fi
 
 REAL=0
 if [ "$DEV_ID" != "-" ]; then
@@ -82,11 +96,11 @@ is_macho()  { file "$1" 2>/dev/null | grep -q "Mach-O"; }
 # $2 = human label.
 notarize() {
   local artifact="$1" label="$2" out
-  out="$(xcrun notarytool submit "$artifact" --keychain-profile "$NOTARY_PROFILE" --wait 2>&1)" \
+  out="$(xcrun notarytool submit "$artifact" "${NOTARY[@]}" --wait 2>&1)" \
     || { printf '%s\n' "$out" | sed 's/^/  /'; die "$label notarization submit failed."; }
   printf '%s\n' "$out" | sed 's/^/  /'
   printf '%s\n' "$out" | grep -qE '[[:space:]]status:[[:space:]]+Accepted([[:space:]]|$)' \
-    || die "$label notarization was NOT Accepted — inspect: xcrun notarytool log <submission-id> --keychain-profile $NOTARY_PROFILE"
+    || die "$label notarization was NOT Accepted — inspect: xcrun notarytool log <submission-id>, with the same credentials."
 }
 
 # --- build both targets (ad-hoc; package.sh re-signs below) ---
@@ -150,7 +164,7 @@ codesign --verify --deep --strict "$INSTALLER" 2>&1 | sed 's/^/  installer: /' \
   || warn "installer verify issues (expected under ad-hoc dry run)."
 
 # --- Step D: notarize + staple the Installer (real creds only) ---
-if [ "$REAL" -eq 1 ] && [ -n "$NOTARY_PROFILE" ]; then
+if [ "$REAL" -eq 1 ] && [ "${#NOTARY[@]}" -gt 0 ]; then
   mkdir -p "$DIST"; ZIP="$DIST/installer-notarize.zip"
   say "Zipping + submitting the Installer to Apple notary (this waits)…"
   /usr/bin/ditto -c -k --keepParent "$INSTALLER" "$ZIP"
@@ -160,7 +174,7 @@ if [ "$REAL" -eq 1 ] && [ -n "$NOTARY_PROFILE" ]; then
   xcrun stapler validate "$INSTALLER" || die "staple validation failed for the Installer — the notarization ticket isn't attached."
   rm -f "$ZIP"
 else
-  warn "Skipping notarize/staple (need DEV_ID + NOTARY_PROFILE)."
+  warn "Skipping notarize/staple (need DEV_ID and a notary key or profile)."
 fi
 
 # --- Step E: dmg (NO /Applications symlink — the installer places the app itself) ---
@@ -195,7 +209,7 @@ say "  dmg  $DMG"
 # --- Step F: sign + notarize + staple the dmg ---
 if [ "$REAL" -eq 1 ]; then
   codesign --force ${TS[@]+"${TS[@]}"} -s "$DEV_ID" "$DMG"
-  if [ -n "$NOTARY_PROFILE" ]; then
+  if [ "${#NOTARY[@]}" -gt 0 ]; then
     say "Notarizing the dmg…"
     notarize "$DMG" "dmg"
     xcrun stapler staple "$DMG" || die "stapler staple failed for the dmg."
@@ -211,4 +225,4 @@ if [ -f "$DMG" ]; then
   say "Release metadata: qsys-mac-installer $VERSION sha256 $SHA"
   say "Next: scripts/update-homebrew-cask.sh /path/to/homebrew-qsys"
 fi
-[ "$REAL" -eq 1 ] || say "That was a DRY run. Re-run with DEV_ID + NOTARY_PROFILE set to produce a shippable, notarized dmg."
+[ "$REAL" -eq 1 ] || say "That was a DRY run. Re-run with DEV_ID and a notary key or profile set to produce a shippable, notarized dmg."

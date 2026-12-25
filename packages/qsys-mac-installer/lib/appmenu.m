@@ -146,6 +146,8 @@ static NSString *resolveAppName(void) {
 @interface QSYSMenuShim : NSObject <NSMenuDelegate>
 + (instancetype)shared;
 - (void)qsysOpenPreferences:(id)sender;
+- (void)qsysTakeOpenEvents:(NSNotification *)note;
+- (void)qsysOpenFiles:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply;
 - (void)qsysShowAbout:(id)sender;
 - (void)qsysToggleDirs:(id)sender;
 - (void)qsysRebuild:(NSNotification *)note;
@@ -358,6 +360,12 @@ static void qsys_setApplicationIconImage(id self, SEL _cmd, NSImage *image) {
             gOrigSetAppIcon = (void (*)(id, SEL, NSImage *))method_getImplementation(mi);
             method_setImplementation(mi, (IMP)qsys_setApplicationIconImage);
         }
+        // Will: before AppKit delivers a file that arrived while Wine was starting. Did: again, in
+        // case winemac or AppKit has put its own handler back.
+        [nc addObserver:h selector:@selector(qsysTakeOpenEvents:)
+                   name:NSApplicationWillFinishLaunchingNotification object:nil];
+        [nc addObserver:h selector:@selector(qsysTakeOpenEvents:)
+                   name:NSApplicationDidFinishLaunchingNotification object:nil];
         [nc addObserver:h selector:@selector(qsysRebuild:)
                    name:NSApplicationDidFinishLaunchingNotification object:nil];
         [nc addObserver:h selector:@selector(qsysRebuild:)
@@ -372,6 +380,36 @@ static void qsys_setApplicationIconImage(id self, SEL _cmd, NSImage *image) {
     buildMenu();
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(0.7 * NSEC_PER_SEC)),
                    dispatch_get_main_queue(), ^{ buildMenu(); });
+}
+
+// MAIN: files opened from Finder, the Dock or `open` while Designer runs. Designer opens each design
+// in its own process, so start the launcher again with the path. It does the rest, as it does for a
+// first file (app/Sources/Shared/OpenFiles.swift). Only the installed app sets QSYS_LAUNCHER_APP.
+- (void)qsysTakeOpenEvents:(NSNotification *)note {
+    const char *launcher = getenv("QSYS_LAUNCHER_APP");
+    if (!launcher || !*launcher) return;
+    [[NSAppleEventManager sharedAppleEventManager] setEventHandler:self
+                                                       andSelector:@selector(qsysOpenFiles:reply:)
+                                                     forEventClass:kCoreEventClass
+                                                        andEventID:kAEOpenDocuments];
+}
+
+- (void)qsysOpenFiles:(NSAppleEventDescriptor *)event reply:(NSAppleEventDescriptor *)reply {
+    NSURL *launcher = [NSURL fileURLWithPath:@(getenv("QSYS_LAUNCHER_APP"))];
+    NSAppleEventDescriptor *files = [[event paramDescriptorForKeyword:keyDirectObject]
+        coerceToDescriptorType:typeAEList];   // a single file may arrive outside a list
+    for (NSInteger i = 1; i <= files.numberOfItems; i++) {
+        NSURL *file = [files descriptorAtIndex:i].fileURLValue;
+        if (!file.path) continue;
+        NSWorkspaceOpenConfiguration *configuration = [NSWorkspaceOpenConfiguration configuration];
+        configuration.createsNewApplicationInstance = YES;
+        configuration.arguments = @[ @"--hand-off", file.path ];
+        [[NSWorkspace sharedWorkspace] openApplicationAtURL:launcher configuration:configuration
+                                          completionHandler:^(NSRunningApplication *app, NSError *error) {
+            qsyslog(app ? "opened a file in a new instance" : "could not start a new instance for a file");
+            if (!app) dispatch_async(dispatch_get_main_queue(), ^{ NSBeep(); });
+        }];
+    }
 }
 
 // WINECFG: pull our window to the front the first time — Preferences… spawned us behind the

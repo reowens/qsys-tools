@@ -160,6 +160,34 @@ say "checking loopback probe (qsys-mac doctor)"
 )
 say "  ok: probe reports ok/inconclusive correctly and never false-blocks"
 
+say "checking the .qsys file type and path conversion"
+(
+  plist="$ROOT/app/Launcher-Info.plist"
+  read_plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$plist" 2>/dev/null; }
+  type="$(read_plist CFBundleDocumentTypes:0:LSItemContentTypes:0)"
+  [ -n "$type" ] && [ "$type" = "$(read_plist UTImportedTypeDeclarations:0:UTTypeIdentifier)" ] || die "the launcher's document type has no matching declaration"
+  [ "$(read_plist UTImportedTypeDeclarations:0:UTTypeTagSpecification:public.filename-extension:0)" = qsys ] || die "the file type does not cover .qsys"
+  [ "$(read_plist CFBundleDocumentTypes:0:LSHandlerRank)" = Default ] || die "the launcher must not claim to own .qsys files"
+  flag="$(sed -n 's/.*static let handOffFlag = "\(.*\)"/\1/p' "$ROOT/app/Sources/Shared/OpenFiles.swift")"
+  [ -n "$flag" ] && grep -qF "@\"$flag\"" "$ROOT/lib/appmenu.m" || die "the menu shim and the launcher disagree on the hand-off flag"
+
+  open_dir="$(mktemp -d)"; trap 'rm -rf "$open_dir"' EXIT
+  cat > "$open_dir/main.swift" <<'SWIFT'
+import Foundation
+precondition(OpenFiles.designerArgument("/Users/me/a design é.qsys") == "Z:\\Users\\me\\a design é.qsys")
+precondition(OpenFiles.designerArgument("C:\\a.qsys") == "C:\\a.qsys")
+let folder = CommandLine.arguments[1]
+precondition(OpenFiles.problem(with: folder + "/main.swift") == nil)
+precondition(OpenFiles.problem(with: folder + "/missing.qsys")!.contains("isn’t there"))
+chmod(folder + "/locked.qsys", 0)
+precondition(OpenFiles.problem(with: folder + "/locked.qsys")!.contains("isn’t allowed"))
+SWIFT
+  : > "$open_dir/locked.qsys"
+  swiftc "$ROOT/app/Sources/Shared/OpenFiles.swift" "$open_dir/main.swift" -o "$open_dir/check"
+  "$open_dir/check" "$open_dir" || die "path conversion or file checks failed"
+)
+say "  ok: .qsys is declared, not owned, and Mac paths become Z: paths"
+
 say "checking the Wine loader's file name"
 (
   loader_dir="$(mktemp -d)"; trap 'rm -rf "$loader_dir"' EXIT

@@ -130,6 +130,12 @@ prebuilt prefix without the `.app` (dev/debug), use `./launch.sh`.
   after Designer creates a shadow window to work around the black border seen on startup dialogs.
   Other shadow behavior is [tracked in issue #1](https://github.com/reowens/qsys-tools/issues/1).
 
+### Opening a design from Finder
+
+Double-click a `.qsys` file, drop it on the app's Dock icon, or run `open design.qsys`. Each design opens
+in its own Designer. If another app already handles `.qsys` files, or you choose one with **Get Info ▸
+Open with**, macOS keeps that choice.
+
 ### Opening your files — the `Z:` drive
 
 The prefix is **not** wired to your Mac home. By default Wine symlinks the Windows profile's
@@ -257,10 +263,33 @@ scripts/package.sh
 # real, shippable, notarized dmg
 DEV_ID="Developer ID Application: Robert Owens (7GSPYYN5X8)" \
   NOTARY_PROFILE=my-notary-profile  scripts/package.sh
+
+# the same with an App Store Connect API key file, and no stored profile
+DEV_ID="Developer ID Application: Robert Owens (7GSPYYN5X8)" \
+  NOTARY_KEY=/path/to/AuthKey_ID.p8 NOTARY_KEY_ID=ID NOTARY_ISSUER=issuer-id  scripts/package.sh
 ```
+
+Build outside your home folder, for example under `/tmp`. `package.sh` refuses an app that contains
+`/Users/` paths. Over SSH, `codesign` cannot use the login keychain; run it in the desktop session.
 
 Gated only on the **Developer ID Application** certificate being in the keychain. A
 Developer ID *Installer* cert is a different type and can't sign apps.
+
+### Testing with a real Designer
+
+`scripts/test-live.sh` opens designs in a real Designer and checks that they load, close and leave
+nothing running. It builds this checkout's launcher under another name with its own data folder
+(`~/.qsys-mac-live-test`, several GB), so it leaves an installed Q-SYS Designer alone. Run
+`scripts/bundle-deps.sh` first, or point `QSYS_RES` at an installer app's `Contents/Resources`.
+
+```sh
+scripts/test-live.sh setup "/path/to/Q-SYS Designer Installer.exe"   # once
+scripts/test-live.sh run design.qsys                                 # each time
+scripts/test-live.sh remove
+```
+
+It works over SSH if you are logged in at the Mac's screen, where the Designer windows appear. It
+cannot click, so check the Dock by eye.
 
 ### Headless CLI (`qsys-mac`)
 

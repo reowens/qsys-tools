@@ -35,7 +35,7 @@ set -o pipefail
 RECIPE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 # Pinned free dependencies. URLs rot — see README "When a download 404s".
-: "${WINE_URL:=https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.10/wine-staging-11.10-osx64.tar.xz}"
+: "${WINE_URL:=https://github.com/Gcenx/macOS_Wine_builds/releases/download/11.10/wine-staging-11.10-macos-x64.tar.xz}"
 : "${DOTNET_10_DESKTOP_URL:=https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.14/windowsdesktop-runtime-10.0.14-win-x64.exe}"
 : "${DOTNET_10_ASPNET_URL:=https://builds.dotnet.microsoft.com/dotnet/aspnetcore/Runtime/10.0.14/aspnetcore-runtime-10.0.14-win-x64.exe}"
 : "${DOTNET_8_DESKTOP_URL:=https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/8.0.33/windowsdesktop-runtime-8.0.33-win-x64.exe}"
@@ -774,8 +774,8 @@ emit_app() {
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>
   <key>CFBundleIdentifier</key><string>com.byo.qsys-designer-wine</string>
-  <key>CFBundleShortVersionString</key><string>0.1.11</string>
-  <key>CFBundleVersion</key><string>0.1.11</string>
+  <key>CFBundleShortVersionString</key><string>0.1.12</string>
+  <key>CFBundleVersion</key><string>0.1.12</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>launch</string>
   <key>CFBundleIconFile</key><string>QSYSDesigner</string>
@@ -795,6 +795,7 @@ export WINEPREFIX="\$RES/prefix"
 export WINELOADER="\$RES/wine/bin/wine"
 export WINEDEBUG="fixme-all,err-all"
 export DOTNET_EnableWriteXorExecute=0
+export DOTNET_ROOT='C:\Program Files\dotnet' DOTNET_ROOT_X64='C:\Program Files\dotnet'   # not a Mac .NET from the caller
 export LIBGL_ALWAYS_SOFTWARE=1
 # mountmgr.sys=d: no DiskArbitration /Volumes scan -> no raw /dev/rdiskN open() -> no macOS
 # removable-volume TCC prompt on cold launch. C:/Z: still resolve via static dosdevices symlinks.

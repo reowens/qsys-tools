@@ -55,8 +55,8 @@ do this. `npx qsys-linux@latest launch` uses the new version at once. Running
 open design first; `install` refuses while Designer is running.
 
 You can also open **Q-SYS Designer** from your desktop's application menu.
-The desktop launcher supports opening a design file; it does not change
-existing `.qsys` file associations.
+Double-clicking a `.qsys` file opens it in Designer. If another application
+already handles `.qsys` files, or you choose one, that choice is kept.
 
 The recipe downloads checksum-pinned Wine and x64 .NET runtime ZIPs. Wine's pin was
 verified against WineHQ's signed Ubuntu package index; the runtime SHA-512

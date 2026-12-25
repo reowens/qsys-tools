@@ -46,6 +46,7 @@ enum Uninstaller {
             if (try? fm.attributesOfItem(atPath: path)[.type] as? FileAttributeType) == .typeSymbolicLink {
                 failures.append(path); continue
             }
+            if path != DataDir.root { _ = run(Emitter.lsregister, ["-u", path]) }   // drop its .qsys file type
             do { try fm.removeItem(atPath: path); removed.append(path) }
             catch { failures.append(path) }
         }

@@ -2,7 +2,8 @@
 // Copyright (C) 2026 Robert Owens
 // Launcher entry — this IS "/Applications/Q-SYS Designer.app". The installer already
 // provisioned Wine+Designer into ~/Library/Application Support, so this app only launches
-// it: become wine and run Designer (no UI, instant handoff). Zero QSC code.
+// it: collect any design macOS wants opened, start a fresh instance, and let that one become
+// wine and run Designer (see OpenFiles.swift). Zero QSC code.
 
 import AppKit
 
@@ -25,8 +26,24 @@ if CommandLine.arguments.count >= 3, CommandLine.arguments[1] == "--reap" {
 }
 
 if DataDir.isProvisioned {
+    var arguments = Array(CommandLine.arguments.dropFirst())
+    if arguments.isEmpty {
+        let app = NSApplication.shared
+        let first = FirstInstance()
+        app.delegate = first
+        app.run()
+        exit(0)
+    }
+    if arguments.first == OpenFiles.handOffFlag {
+        arguments.removeFirst()
+        if let file = arguments.first, let problem = OpenFiles.problem(with: file) {
+            OpenFiles.alert("Couldn’t open “\(URL(fileURLWithPath: file).lastPathComponent)”", problem)
+            exit(1)
+        }
+        arguments = arguments.map(OpenFiles.designerArgument)
+    }
     DataDir.spawnReaper(watching: getpid())   // invisible sidecar; reaps when we (→ wine) exit
-    DataDir.launchDesigner()                  // -> Never; THIS process becomes wine (identity kept)
+    DataDir.launchDesigner(arguments)         // -> Never; THIS process becomes wine (identity kept)
 }
 
 // Not set up — the App Support data dir was removed, this ran before the installer, or the
