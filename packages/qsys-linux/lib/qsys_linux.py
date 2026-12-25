@@ -50,6 +50,20 @@ ICON_FALLBACK = 'applications-engineering'
 PNG_SIGNATURE = b'\x89PNG\r\n\x1a\n'
 
 
+MIME_TYPE = 'application/x-qsys-design'
+MIME_MARKER = '<!-- qsys-linux managed file type -->'
+# Below the default glob weight of 50, so a type another application declares for *.qsys still wins.
+MIME_XML = f'''<?xml version="1.0" encoding="UTF-8"?>
+{MIME_MARKER}
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="{MIME_TYPE}">
+    <comment>Q-SYS design</comment>
+    <glob weight="40" pattern="*.qsys"/>
+  </mime-type>
+</mime-info>
+'''
+
+
 def say(message):
     print(f'[qsys-linux] {message}', flush=True)
 
@@ -421,6 +435,29 @@ def check_integration(root):
         raise RuntimeError(f'Refusing to replace an unrelated desktop entry: {desktop}')
 
 
+def mime_file(desktop):
+    """The per-user MIME declaration that sits beside the applications directory."""
+    return desktop.parent.parent / 'mime/packages/io.github.reowens.qsys-design.xml'
+
+
+def refresh_file_types(desktop):
+    """Tell the desktop about a changed file type. Opening designs any other way does not need this."""
+    for tool, directory in [('update-mime-database', mime_file(desktop).parent.parent),
+                            ('update-desktop-database', desktop.parent)]:
+        if not directory.is_dir():
+            continue
+        try:
+            run([tool, directory], capture_output=True, timeout=60)
+        except (OSError, subprocess.SubprocessError) as error:
+            say(f'WARNING: Could not refresh the desktop file types, so double-clicking a design may not work: {error}')
+
+
+def write_file_type(desktop):
+    declaration = mime_file(desktop)
+    if not declaration.exists() or MIME_MARKER in declaration.read_text(errors='replace'):
+        atomic_text(declaration, MIME_XML)
+
+
 def integration(root, support, fonts):
     """Copy only our public recipe/support files, never the user's QSC payload."""
     check_integration(root)
@@ -452,12 +489,15 @@ def integration(root, support, fonts):
     atomic_text(launcher, script, 0o755)
     if not convenience.exists() or (not convenience.is_symlink() and '# qsys-linux managed launcher' in convenience.read_text()):
         atomic_text(convenience, script, 0o755)
+    write_file_type(desktop)
     atomic_text(desktop, '[Desktop Entry]\nType=Application\nName=Q-SYS Designer\n'
                        'Comment=Q-SYS Designer through Wine\n'
                        f'Exec={desktop_arg(str(launcher))} launch %f\n'
                        f'Icon={designer_icon(root)}\nStartupWMClass={WM_CLASS}\n'
                        'Terminal=false\nCategories=AudioVideo;Engineering;\n'
+                       f'MimeType={MIME_TYPE};\n'
                        f'X-Qsys-Linux-Root={root}\n')
+    refresh_file_types(desktop)
     return str(launcher), str(desktop)
 
 
@@ -911,6 +951,11 @@ def remove(args):
             launcher.unlink()
         if desktop.exists() and f'X-Qsys-Linux-Root={root}\n' in desktop.read_text():
             desktop.unlink()
+        # The type belongs to the menu entry; keep it while another installation's entry uses it.
+        declaration = mime_file(desktop)
+        if not desktop.exists() and declaration.exists() and MIME_MARKER in declaration.read_text(errors='replace'):
+            declaration.unlink()
+            refresh_file_types(desktop)
         (root / ICON_FILE).unlink(missing_ok=True)
         if args.purge:
             shutil.rmtree(root)

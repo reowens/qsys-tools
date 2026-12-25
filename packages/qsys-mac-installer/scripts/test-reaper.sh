@@ -97,4 +97,22 @@ kill "$first" "$later"; wait "$first" "$later" 2>/dev/null || true
 wait_exit "$second" "the second reaper did not finish"
 [ "$(stops)" = 1 ] || tdie "expected 1 Wine stop, got $(stops)"
 
+tsay "a Designer that starts just before the teardown is left alone"
+reset
+python3 -c 'import fcntl, sys, time; f = open(sys.argv[1], "w"); fcntl.flock(f, fcntl.LOCK_EX); time.sleep(3)' "$DATA/.teardown.lock" & holder=$!
+sleep 0.5
+sleep 0.2 & watched=$!
+reap "$watched"
+wait "$watched" || true
+sleep 1
+[ "$(stops)" = 0 ] || tdie "Wine was stopped without the teardown lock"
+fake "$BIN/fake-wine" "$DESIGNER" 30; late=$LAST
+wait "$holder"
+sleep 1.5
+kill -0 "$REAPER" 2>/dev/null || tdie "reaper left while the new Designer was running"
+[ "$(stops)" = 0 ] || tdie "Wine was stopped under a Designer that had just started"
+kill "$late"; wait "$late" 2>/dev/null || true
+wait_exit "$REAPER" "reaper did not finish after the late Designer closed"
+[ "$(stops)" = 1 ] || tdie "expected 1 Wine stop, got $(stops)"
+
 tsay "all reaper checks passed"
