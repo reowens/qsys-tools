@@ -130,6 +130,12 @@ prebuilt prefix without the `.app` (dev/debug), use `./launch.sh`.
   after Designer creates a shadow window to work around the black border seen on startup dialogs.
   Other shadow behavior is [tracked in issue #1](https://github.com/reowens/qsys-tools/issues/1).
 
+### Opening a design from Finder
+
+Double-click a `.qsys` file, drop it on the app's Dock icon, or run `open design.qsys`. Each design opens
+in its own Designer. If another app already handles `.qsys` files, or you choose one with **Get Info ▸
+Open with**, macOS keeps that choice.
+
 ### Opening your files — the `Z:` drive
 
 The prefix is **not** wired to your Mac home. By default Wine symlinks the Windows profile's

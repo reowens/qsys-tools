@@ -33,6 +33,9 @@ enum Emitter {
 
     static let appName = "Q-SYS Designer.app"
 
+    /// macOS's own registration tool. It has no public API for removing an app's file types.
+    static let lsregister = "/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
+
     /// Place the launcher, bake the icon, ad-hoc re-sign. Throws on a hard failure.
     static func install() throws -> Result {
         let fm = FileManager.default
@@ -101,6 +104,8 @@ enum Emitter {
             }
         }
         run("/usr/bin/xattr", ["-dr", "com.apple.quarantine", appPath])   // belt-and-suspenders
+        // Register the finished copy, so a .qsys file opens in it without waiting for a scan.
+        run(lsregister, ["-f", appPath])
     }
 
     @discardableResult

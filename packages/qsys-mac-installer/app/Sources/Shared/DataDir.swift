@@ -83,6 +83,7 @@ enum DataDir {
         env["WINEDLLOVERRIDES"] = "mshtml=d;mountmgr.sys=d" // mscoree ON — off breaks the managed loader; mountmgr.sys=d stops the /Volumes raw-device scan (parity with launch.sh + emit_app)
         env["QSYS_MENU_NAME"] = "Q-SYS Designer"
         env["QSYS_ICON"] = icon
+        env["QSYS_LAUNCHER_APP"] = Bundle.main.bundlePath   // where the shim sends files opened while Designer runs
         if FileManager.default.fileExists(atPath: shim) {
             env["DYLD_INSERT_LIBRARIES"] = shim
         }
@@ -134,7 +135,11 @@ enum DataDir {
     /// its loose-loader re-exec (Phase 1) AND the .app's LaunchServices registration stays on THIS pid
     /// — that's what gives the Dock tile / menu / icon the bundle identity ("Q-SYS Designer", not
     /// "wine"). Teardown is handled by a sidecar reaper spawned just before this call (spawnReaper).
-    static func launchDesigner() -> Never {
+    static func launchDesigner(_ arguments: [String]) -> Never {
+        // This process already counts as a running Designer, so once the lock is free no reaper
+        // will start a teardown.
+        let teardown = takeTeardownLock()
+        if teardown >= 0 { close(teardown) }
         redirectOutputToLog()
         guard let exe = designerExe else {
             FileHandle.standardError.write(Data("q-sys-designer: not provisioned\n".utf8))
@@ -157,7 +162,7 @@ enum DataDir {
                 FileHandle.standardError.write(Data("q-sys-designer: theme refresh could not start: \(error)\n".utf8))
             }
         }
-        let argv = [wine, exe] + CommandLine.arguments.dropFirst()
+        let argv = [wine, exe] + arguments
         let cArgv = argv.map { strdup($0) } + [UnsafeMutablePointer<CChar>?(nil)]
         let cEnv = env.map { strdup("\($0.key)=\($0.value)") } + [UnsafeMutablePointer<CChar>?(nil)]
         execve(wine, cArgv, cEnv)
@@ -191,20 +196,40 @@ enum DataDir {
     static func reapAfter(pid: pid_t) -> Never {
         takeReaperLock()
         if pid > 0 { waitForExit(pid: pid) }
-        if designerIsRunning() { stayRegisteredUntilLastDesignerExits() }
-        teardownWine()
+        if !teardownIfIdle() { stayRegisteredUntilLastDesignerExits() }
         exit(0)
+    }
+
+    /// Stop Wine unless a Designer is running or starting. The check and the teardown share a lock
+    /// that a launcher waits for before it becomes Wine: without it, a design opened just after the
+    /// last one closed could be stopped along with the old Wine processes.
+    private static func teardownIfIdle() -> Bool {
+        let lock = takeTeardownLock()
+        defer { if lock >= 0 { close(lock) } }
+        guard !designerIsRunning() else { return false }
+        teardownWine()
+        return true
+    }
+
+    private static func takeTeardownLock() -> Int32 {
+        let fd = open("\(root)/.teardown.lock", O_WRONLY | O_CREAT | O_CLOEXEC, 0o600)
+        if fd >= 0 { while flock(fd, LOCK_EX) != 0 && errno == EINTR {} }
+        return fd
     }
 
     /// macOS 27 reports an app as running in the background once its registered process has gone
     /// and its other processes remain, and later Designers are not the registered process. Holding
     /// the registration here, as an accessory with no Dock tile or menu, keeps that report honest.
+    /// It also makes this process the one macOS sends opened files to, so it passes them on.
     private static func stayRegisteredUntilLastDesignerExits() -> Never {
         let app = NSApplication.shared
         app.setActivationPolicy(.accessory)
+        let delegate = ReaperDelegate()   // NSApplication holds it weakly; app.run() below never returns
+        app.delegate = delegate
         DispatchQueue.global().async {
-            while designerIsRunning() { Thread.sleep(forTimeInterval: 1) }
-            teardownWine()
+            repeat {
+                Thread.sleep(forTimeInterval: 1)
+            } while DispatchQueue.main.sync(execute: { delegate.isPassingFilesOn }) || !teardownIfIdle()
             exit(0)
         }
         app.run()
