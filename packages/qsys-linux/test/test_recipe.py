@@ -17,6 +17,7 @@ import time
 import unittest
 import unittest.mock
 from unittest.mock import patch
+from xml.etree import ElementTree
 import zipfile
 import sys
 
@@ -772,6 +773,56 @@ pathlib.Path({str(pid_file)!r}).write_text(str(design.pid))
         self.assertFalse(desktop.exists())
         self.assertFalse((target / recipe.ICON_FILE).exists())
         self.assertTrue((target / 'prefix' / recipe.APP_REL / recipe.EXE_NAME).exists())
+
+    def test_install_declares_the_design_file_type_and_remove_drops_it(self):
+        target = self.root / 'managed'
+        with recipe.owned_lock(target, create=True):
+            pass
+        desktop, _ = self.integrate(target)
+        declaration = self.root / 'mime/packages/io.github.reowens.qsys-design.xml'
+        self.assertIn(f'\nMimeType={recipe.MIME_TYPE};\n', desktop.read_text())
+        glob = ElementTree.parse(declaration).find('.//{*}glob')
+        self.assertEqual(glob.get('pattern'), '*.qsys')
+        self.assertLess(int(glob.get('weight')), 50)
+        choices = self.root / 'mimeapps.list'
+        choices.write_text(f'[Default Applications]\n{recipe.MIME_TYPE}=other.desktop\n')
+        with patch.object(recipe, 'integration_paths', return_value=(self.root / 'bin/qsys-linux', desktop)):
+            recipe.remove(argparse.Namespace(data_dir=target, purge=False))
+        self.assertFalse(declaration.exists())
+        self.assertIn('=other.desktop', choices.read_text())
+
+    def test_remove_keeps_the_file_type_another_installation_uses(self):
+        first, second = self.root / 'first', self.root / 'second'
+        for target in (first, second):
+            with recipe.owned_lock(target, create=True):
+                pass
+        desktop, _ = self.integrate(first)
+        declaration = recipe.mime_file(desktop)
+        with patch.object(recipe, 'integration_paths', return_value=(self.root / 'bin/qsys-linux', desktop)):
+            recipe.remove(argparse.Namespace(data_dir=second, purge=False))
+        self.assertTrue(declaration.exists())
+
+    def test_a_file_type_someone_else_wrote_is_left_alone(self):
+        target = self.root / 'managed'
+        with recipe.owned_lock(target, create=True):
+            pass
+        declaration = self.root / 'mime/packages/io.github.reowens.qsys-design.xml'
+        declaration.parent.mkdir(parents=True)
+        other = recipe.MIME_XML.replace(recipe.MIME_MARKER, '')
+        declaration.write_text(other)
+        desktop, _ = self.integrate(target)
+        with patch.object(recipe, 'integration_paths', return_value=(self.root / 'bin/qsys-linux', desktop)):
+            recipe.remove(argparse.Namespace(data_dir=target, purge=False))
+        self.assertEqual(declaration.read_text(), other)
+
+    def test_a_missing_refresh_tool_does_not_fail_the_install(self):
+        target = self.root / 'managed'
+        with recipe.owned_lock(target, create=True):
+            pass
+        with patch.object(recipe, 'run', side_effect=FileNotFoundError('update-mime-database')):
+            desktop, output = self.integrate(target)
+        self.assertTrue(desktop.exists())
+        self.assertIn('WARNING: Could not refresh the desktop file types', output)
 
     def test_the_first_icon_group_is_the_program_icon(self):
         first, second = fake_png(16, 16), fake_png(64, 64)
