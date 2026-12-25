@@ -168,7 +168,7 @@ pnpm run smoke:keepalive                # idle >60s, prove the socket survives Q
 
 `pnpm test` needs no hardware; every `smoke:*` script needs a live target (a real Core, or Designer in Emulate mode, on port 1710).
 
-**CI** runs `pnpm install --frozen-lockfile && pnpm -r build && pnpm run typecheck && pnpm test` on Linux + macOS × Node 22 & 24 ([`.github/workflows/ci.yml`](.github/workflows/ci.yml)). The whole suite is hardware-free — the in-repo `qsys-mock-core` QRC server plus an in-memory MCP transport — so the full matrix runs without a Core.
+**CI** runs `pnpm install --frozen-lockfile && pnpm -r build && pnpm run typecheck && pnpm test` on Linux + macOS × Node 22 & 24 ([`.github/workflows/ci.yml`](../../.github/workflows/ci.yml)). The whole suite is hardware-free — the in-repo `qsys-mock-core` QRC server plus an in-memory MCP transport — so the full matrix runs without a Core.
 
 ## Roadmap / out of scope
 
