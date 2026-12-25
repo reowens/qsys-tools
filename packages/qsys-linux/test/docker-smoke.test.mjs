@@ -18,6 +18,7 @@ const fakeSource = String.raw`#!/usr/bin/env node
 import fs from 'node:fs';
 import path from 'node:path';
 import { createHash } from 'node:crypto';
+import { spawn } from 'node:child_process';
 const root = path.dirname(process.argv[1]);
 const settings = JSON.parse(fs.readFileSync(path.join(root, 'settings.json')));
 let args = process.argv.slice(2);
@@ -67,6 +68,17 @@ else if (args[0] === 'volume' && args[1] === 'rm') {
 else if (args[0] === 'create') {
   const container = args[args.indexOf('--name') + 1];
   if (state.containers[container]) fail('Conflict: container name already in use');
+  const labels = { 'io.qsys.docker-smoke.run': args[args.indexOf('--label') + 1].split('=')[1] };
+  if (settings.lateCreate && container.includes(settings.lateCreate)) {
+    // The daemon keeps working on an accepted create after its client is gone.
+    const land = "const fs=require('fs');const [file,name,labels]=process.argv.slice(1);const s=fs.existsSync(file)?JSON.parse(fs.readFileSync(file)):{containers:{},volumes:{}};s.containers[name]={Config:{Labels:JSON.parse(labels)},mode:null};fs.writeFileSync(file+'.late',JSON.stringify(s));fs.renameSync(file+'.late',file);fs.writeFileSync(file+'.landed','yes')";
+    spawn('sh', ['-c', 'sleep 1.5; exec "$@"', 'sh', process.execPath, '-e', land, statePath, container, JSON.stringify(labels)], { detached: true, stdio: 'ignore' }).unref();
+    unlock();
+    fs.writeFileSync(path.join(root, 'create-accepted'), container);
+    if (settings.lostCreate) fail('error during connect: EOF');
+    while (!fs.existsSync(statePath + '.landed')) await pause();
+    output(container); process.exit(0);
+  }
   state.containers[container] = { Config: { Labels: { 'io.qsys.docker-smoke.run': args[args.indexOf('--label') + 1].split('=')[1] } }, mode: args.includes('--execution') ? args[args.lastIndexOf('--execution')+1] : null }; save();
   if (settings.crashRole && (settings.crashRole === 'cache-lock' ? container.startsWith('qsys-smoke-cache-lock-') : container.endsWith('-' + settings.crashRole))) {
     unlock();
@@ -77,6 +89,11 @@ else if (args[0] === 'create') {
 } else if (args[0] === 'inspect') {
   const resource = state.containers[name];
   if (!resource) fail('No such container: ' + name);
+  if (settings.failInspects && name.endsWith('-test')) {
+    const marker = path.join(root, 'failed-inspects');
+    const failed = fs.existsSync(marker) ? fs.readFileSync(marker).length : 0;
+    if (failed < settings.failInspects) { fs.appendFileSync(marker, 'x'); fail('error during connect: EOF'); }
+  }
   if ((settings.foreignLabel && name.endsWith('-stage')) || (settings.foreignTestLabel && name.endsWith('-test'))) resource.Config.Labels['io.qsys.docker-smoke.run'] = 'foreign-run';
   output([resource]);
 }
@@ -472,6 +489,45 @@ for (const role of ['cache-lock', 'stage']) test(`P1 SIGKILL during accepted ${r
   assert.match((await next.done).stderr, /Conflict/);
   assert.deepEqual(JSON.parse(await readFile(path.join(f.dir, 'state.json'))), before);
   assert.ok(!(await f.calls()).some(a => ['rm', 'stop', 'cp'].includes(a[2])));
+});
+
+for (const role of ['cache-lock-', '-preflight', '-test']) test(`signal during an accepted ${role} create leaves nothing the daemon finishes later`, { timeout: 20000 }, async t => {
+  const f = await fixture(t, { lateCreate: role });
+  const run = driver(t, { ...f.options, cacheVolume: 'shared-cache' });
+  await waitFor(async () => (await readdir(f.dir)).includes('create-accepted'), 'accepted create');
+  run.child.kill('SIGTERM');
+  assert.equal((await run.done).code, 143);
+  await waitFor(async () => (await readdir(f.dir)).includes('state.json.landed'), 'daemon finished the create');
+  assert.deepEqual(JSON.parse(await readFile(path.join(f.dir, 'state.json'))), { containers: {}, volumes: { 'shared-cache': { Labels: { 'io.qsys.docker-smoke.cache': 'v1' } } } });
+  assert.ok(!(await f.calls()).some(a => a[2] === 'start' && a.at(-1).endsWith('-test')), 'interrupted run never starts the test');
+});
+
+test('create without a daemon answer is re-checked before it is called absent', { timeout: 20000 }, async t => {
+  const f = await fixture(t, { lateCreate: '-stage', lostCreate: true });
+  await assert.rejects(runSmoke(f.options), /EOF/);
+  await waitFor(async () => (await readdir(f.dir)).includes('state.json.landed'), 'daemon finished the create');
+  await cleaned(f.dir);
+  assert.equal((await snapshots(f.options.artifacts)).at(-1).resources.find(r => r.role === 'stage').state, 'removed');
+});
+
+test('one lost ownership inspection does not cost the run its artifacts', async t => {
+  const f = await fixture(t, { failInspects: 1 });
+  const result = await runSmoke(f.options);
+  assert.equal(result.artifactsExported, true);
+  await cleaned(f.dir);
+});
+
+test('unverifiable test container keeps its artifacts, volumes and cache lease', async t => {
+  const f = await fixture(t, { failInspects: 3 });
+  await assert.rejects(runSmoke({ ...f.options, cacheVolume: 'shared-cache' }));
+  const state = JSON.parse(await readFile(path.join(f.dir, 'state.json')));
+  const kept = Object.keys(state.containers);
+  assert.equal(kept.length, 2);
+  assert.ok(kept.some(n => n.endsWith('-test')) && kept.some(n => n.startsWith('qsys-smoke-cache-lock-')));
+  assert.ok(Object.keys(state.volumes).some(n => n.endsWith('-artifacts')));
+  assert.ok(!(await f.calls()).some(a => ['stop', 'cp'].includes(a[2])));
+  const errors = JSON.parse(await readFile(path.join(f.options.artifacts, 'runner.json'))).cleanupErrors;
+  assert.ok(errors.some(e => /Retaining qsys-smoke-.*-test/.test(e)) && errors.some(e => /Retaining cache lease/.test(e)));
 });
 
 test('P1 namespace replacement fails closed and preserves foreign output', async t => {
