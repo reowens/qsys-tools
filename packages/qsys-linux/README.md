@@ -58,6 +58,11 @@ You can also open **Q-SYS Designer** from your desktop's application menu.
 Double-clicking a `.qsys` file opens it in Designer. If another application
 already handles `.qsys` files, or you choose one, that choice is kept.
 
+**Do not drag a `.qsys` file from another application onto an open design.** In our
+tests Designer froze once its schematic page had been clicked, and it had to be
+closed by force, which loses unsaved work. Double-click the file or use File > Open.
+Dragging inside Designer works.
+
 The recipe downloads checksum-pinned Wine and x64 .NET runtime ZIPs. Wine's pin was
 verified against WineHQ's signed Ubuntu package index; the runtime SHA-512
 pins come from Microsoft's .NET 10 release metadata. Small Ubuntu extraction
