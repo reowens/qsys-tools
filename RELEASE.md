@@ -1,6 +1,6 @@
 # Release Process
 
-For this workspace, build and sign native macOS artifacts on the Air. Run Linux build and runtime checks in isolated containers on p3. If signing is unavailable on the Air, keep release work staged there until that prerequisite is available.
+Build and sign native macOS artifacts on a Mac that holds the signing identity. Run Linux build and runtime checks in isolated containers.
 
 This repository is a monorepo. GitHub Releases are repo-level, so release tags are
 package-scoped.
