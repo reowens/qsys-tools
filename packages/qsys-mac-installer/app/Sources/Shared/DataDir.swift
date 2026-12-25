@@ -79,6 +79,9 @@ enum DataDir {
         env["WINELOADER"] = wine
         env["WINEDEBUG"] = "fixme-all,err-all"
         env["DOTNET_EnableWriteXorExecute"] = "0"   // Rosetta 2 W^X compat for the Windows .NET JIT
+        // `open` passes on its caller's environment, where these can name a .NET installed on the Mac.
+        env["DOTNET_ROOT"] = #"C:\Program Files\dotnet"#
+        env["DOTNET_ROOT_X64"] = env["DOTNET_ROOT"]
         env["LIBGL_ALWAYS_SOFTWARE"] = "1"           // WPF software render (else black window)
         env["WINEDLLOVERRIDES"] = "mshtml=d;mountmgr.sys=d" // mscoree ON — off breaks the managed loader; mountmgr.sys=d stops the /Volumes raw-device scan (parity with launch.sh + emit_app)
         env["QSYS_MENU_NAME"] = "Q-SYS Designer"

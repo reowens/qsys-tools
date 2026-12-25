@@ -27,6 +27,7 @@ say "launching: $EXE"
 #                                       flag poisons Designer's argv[0] design-loader.
 # exec wine directly (not via /usr/bin/env, a SIP platform binary).
 export DOTNET_EnableWriteXorExecute=0
+export DOTNET_ROOT='C:\Program Files\dotnet' DOTNET_ROOT_X64='C:\Program Files\dotnet'   # not a Mac .NET from the caller
 export LIBGL_ALWAYS_SOFTWARE=1
 export WINEDLLOVERRIDES="mshtml=d;mountmgr.sys=d"
 # Give the bold menu bar its name: rewrite the unix loader's embedded CFBundleName.
