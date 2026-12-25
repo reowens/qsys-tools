@@ -335,16 +335,42 @@ enum DataDir {
 
     /// Reap any Wine processes still bound to our prefix (winedevice/CefSharp/wineserver) after
     /// the last Designer exits — clean quit OR crash. The durable teardown: even a hung Designer
-    /// gets killed instead of orphaning to PPID 1. `wineserver -k` signals the whole prefix tree.
+    /// gets killed instead of orphaning to PPID 1. `wineserver -k` signals the whole prefix tree,
+    /// but reaches nothing that outlived its wineserver, so stop those one by one.
     static func teardownWine() {
         if FileManager.default.isExecutableFile(atPath: wineserver) {
             runQuietly(wineserver, ["-k"], environment: ["WINEPREFIX": prefix])
         }
-        let wineBin = "\(wineApp)/Contents/Resources/wine/bin/"
-        guard FileManager.default.fileExists(atPath: wineBin) else { return }
-        runQuietly("/usr/bin/pkill", ["-f", wineBin])
+        for pid in wineProcesses() { kill(pid, SIGTERM) }
         Thread.sleep(forTimeInterval: 0.5)
-        runQuietly("/usr/bin/pkill", ["-9", "-f", wineBin])
+        for pid in wineProcesses() { kill(pid, SIGKILL) }
+    }
+
+    /// Every process running this install's Wine on this prefix. Most show only a Windows path in
+    /// their command line, so match the executable, and the prefix in the environment Wine passes
+    /// to each process it starts. Anything that cannot be read is left alone.
+    private static func wineProcesses() -> [pid_t] {
+        var pids = [pid_t](repeating: 0, count: Int(max(proc_listallpids(nil, 0), 0)) + 256)
+        let count = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
+        let resolvedPrefix = realPath(prefix)
+        return pids.prefix(Int(max(count, 0))).filter { pid in
+            guard pid > 0, let executable = executablePath(of: pid), executable.hasPrefix("\(resolvedWineApp)/"),
+                  let itsPrefix = winePrefix(of: pid) else { return false }
+            return realPath(itsPrefix) == resolvedPrefix
+        }
+    }
+
+    /// WINEPREFIX in a process's environment. Wine rewrites its arguments in place, so their count
+    /// cannot be trusted to find where the environment starts; it comes last, so take the last match.
+    private static func winePrefix(of pid: pid_t) -> String? {
+        var mib = [CTL_KERN, KERN_PROCARGS2, pid]
+        var size = 0
+        guard sysctl(&mib, 3, nil, &size, nil, 0) == 0, size > 0 else { return nil }
+        var buffer = [UInt8](repeating: 0, count: size)
+        guard sysctl(&mib, 3, &buffer, &size, nil, 0) == 0 else { return nil }
+        let name = Array("WINEPREFIX=".utf8)
+        return buffer.prefix(size).split(separator: 0).last { $0.starts(with: name) }
+            .map { String(decoding: $0.dropFirst(name.count), as: UTF8.self) }
     }
 
     private static func runQuietly(_ tool: String, _ args: [String], environment extraEnv: [String: String] = [:]) {
