@@ -174,6 +174,19 @@ async function cleaned(dir) {
   const state = JSON.parse(await readFile(path.join(dir, 'state.json'), 'utf8'));
   assert.deepEqual(state, { containers: {}, volumes: {} });
 }
+// Only the test container and the run's volumes stay, and the output says so.
+async function retained(f, receipt, reason, extraVolumes = []) {
+  const state = JSON.parse(await readFile(path.join(f.dir, 'state.json'), 'utf8'));
+  const containers = Object.keys(state.containers);
+  assert.equal(containers.length, 1);
+  assert.match(containers[0], /-test$/);
+  const roles = extraVolumes.length ? ['artifacts', 'home', 'input', 'work'] : ['artifacts', 'cache', 'home', 'input', 'work'];
+  assert.deepEqual(Object.keys(state.volumes).sort(), [...extraVolumes, ...roles.map(role => `qsys-smoke-${receipt.runId}-${role}`)].sort());
+  const message = receipt.cleanupErrors.find(e => e.startsWith('Retaining qsys-smoke-'));
+  assert.match(message, reason);
+  assert.ok(message.includes(`docker --context 'remote existing' cp ${containers[0]}:/artifacts/.`));
+  assert.ok(message.includes(`label=io.qsys.docker-smoke.run=${receipt.runId}`));
+}
 
 test('option validation and resource sizes', () => {
   assert.equal(bytes('4g'), 4 * 1024 ** 3);
@@ -219,7 +232,6 @@ for (const [name, settings, message] of [
   ['accepted creation with failed CLI response', { failAfterCreate: true }, /lost response/],
   ['staging failure', { failStage: true }, /staging|stream|EPIPE/],
   ['failed test command', { failTest: true }, /exited 9/],
-  ['artifact export failure', { failExport: true }, /result.json/],
   ['incomplete application result', { incomplete: true }, /incomplete/],
   ['insufficient daemon disk', { lowDisk: true }, /free bytes/],
 ]) test(`${name} fails truthfully and removes owned containers and volumes`, async t => {
@@ -308,7 +320,7 @@ for (const symlink of ['runner.json', 'result.json']) test(`exported ${symlink} 
   const receipt = JSON.parse(await readFile(path.join(f.options.artifacts, 'runner.json'), 'utf8'));
   assert.ok(receipt.cleanupErrors.some(error => /Unsafe exported artifact/.test(error)));
   assert.equal(receipt.artifactsExported, false);
-  await cleaned(f.dir);
+  await retained(f, receipt, /artifacts were not exported/);
 });
 
 for (const [settings, expected] of [[{ invalidJson: true }, '{invalid'], [{ invalidSchema: true }, '"not a receipt"']]) test(`invalid container ${Object.keys(settings)[0]} is preserved separately from runner fallback`, async t => {
@@ -346,7 +358,24 @@ test('failed stop never exports a possibly running container snapshot', async t 
   assert.ok(!(await f.calls()).some(argv => argv[2] === 'cp'));
   const receipt = JSON.parse(await readFile(path.join(f.options.artifacts, 'runner.json'), 'utf8'));
   assert.equal(receipt.artifactsExported, false);
-  await cleaned(f.dir);
+  await retained(f, receipt, /may still be running/);
+});
+
+test('failed export keeps the stopped container and its volumes', async t => {
+  const f = await fixture(t, { failExport: true });
+  await assert.rejects(runSmoke({ ...f.options, cacheVolume: 'shared-cache' }), /result.json/);
+  const receipt = JSON.parse(await readFile(path.join(f.options.artifacts, 'runner.json'), 'utf8'));
+  assert.equal(receipt.artifactsExported, false);
+  // The stopped container no longer uses the cache, so later runs may.
+  await retained(f, receipt, /artifacts were not exported/, ['shared-cache']);
+});
+
+test('failed stop keeps the cache lease', async t => {
+  const f = await fixture(t, { failStop: true });
+  await assert.rejects(runSmoke({ ...f.options, cacheVolume: 'shared-cache' }));
+  const state = JSON.parse(await readFile(path.join(f.dir, 'state.json'), 'utf8'));
+  assert.ok(Object.keys(state.containers).some(n => n.startsWith('qsys-smoke-cache-lock-')));
+  assert.ok(Object.keys(state.containers).some(n => n.endsWith('-test')));
 });
 
  test('cache lease stays reserved when test container removal fails', async t => {
@@ -535,16 +564,18 @@ test('P1 namespace replacement fails closed and preserves foreign output', async
   const victim = path.join(f.dir, 'foreign output');
   await mkdir(victim);
   await writeFile(path.join(victim, 'sentinel'), 'untouched');
+  let cleanupErrors;
   await assert.rejects(runSmoke(f.options), error => {
     assert.match(error.message, /did not export a safe readable result.json/);
-    assert.ok(error.cleanupErrors.some(message => /namespace changed/.test(message)));
+    ({ cleanupErrors } = error);
+    assert.ok(cleanupErrors.some(message => /namespace changed/.test(message)));
     return true;
   });
   assert.deepEqual(await readdir(victim), ['sentinel']);
   assert.equal(await readFile(path.join(victim, 'sentinel'), 'utf8'), 'untouched');
   const durable = await snapshots(path.join(f.dir, 'displaced artifacts'));
   assert.ok(durable.every(s => s.state === 'incomplete'));
-  await cleaned(f.dir);
+  await retained(f, { runId: durable[0].runId, cleanupErrors }, /artifacts were not exported/);
 });
 
 test('P1 symlink artifact ancestor is rejected before daemon or output writes', async t => {
@@ -664,9 +695,9 @@ test('review: missing Python and nonempty artifact errors stay concise', async t
 });
 
 test('review: CLI prints retained lease and namespace diagnostics when receipt writes fail', async t => {
-  const f=await fixture(t,{namespaceRace:true,failRemove:true});
+  const f=await fixture(t,{namespaceRace:true,failStop:true});
   const victim=path.join(f.dir,'foreign output');await mkdir(victim);await writeFile(path.join(victim,'sentinel'),'stay');
   const result=await driver(t,{...f.options,cacheVolume:'shared-cache'}).done;
-  assert.equal(result.code,1);assert.match(result.stderr,/Cleanup: Retaining cache lease/);
+  assert.equal(result.code,1);assert.match(result.stderr,/Cleanup: Retaining cache lease/);assert.match(result.stderr,/Cleanup: Retaining qsys-smoke-.*-test/);
   assert.match(result.stderr,/namespace changed/);assert.deepEqual(await readdir(victim),['sentinel']);
 });

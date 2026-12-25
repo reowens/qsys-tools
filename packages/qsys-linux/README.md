@@ -208,7 +208,9 @@ engine. Python supplies descriptor-relative artifact setup and macOS filesystem
 operations; nothing is installed implicitly. It streams only
 the selected installer/design and, in hybrid mode, the pinned emulator into private Docker volumes, mounts inputs read
 only for the test, exports results to the specified empty directory, and removes
-its own containers and volumes. It does not start Docker, pull images or alter
+its own containers and volumes. If the test container cannot be stopped or its
+results cannot be exported, it keeps them and prints how to recover and remove
+them. It does not start Docker, pull images or alter
 daemon settings. The test container needs Internet access for the recipe's
 verified runtime downloads. The UI and Emulate remain on the default Docker
 bridge during this lifecycle, so they can reach the bridge gateway and peer
