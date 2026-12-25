@@ -136,10 +136,12 @@ fixtures and logs are not included here.
 `phases.json` separates actual provisioning from application acceptance. A failed
 provisioning phase prevents UI work. The host also checks both phase receipts and
 the selected installer hash before accepting a passing UI result. Cancellation
-stops the attached Docker CLI without signal proxying (a create already sent to
-the daemon is allowed to finish first, so it cannot appear after cleanup),
-delivers one bounded container stop, exports artifacts only after confirmed stop,
-and removes only resources with the run's ownership label. Repeated signals cannot interrupt the
+stops the attached Docker CLI without signal proxying, delivers one bounded
+container stop, exports artifacts only after confirmed stop, and removes only
+resources with the run's ownership label. A create already sent to the daemon is
+given time to finish first, so cleanup can remove it. A create whose answer is
+lost is re-checked for 10 seconds; one that completes later can still be left
+behind. Repeated signals cannot interrupt the
 entrypoint's cleanup grace.
 
 Artifact export uses `docker cp ... -` and a bounded descriptor-relative host
