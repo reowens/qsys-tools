@@ -229,15 +229,15 @@ open_three() { open_first a || return 1; open -a "$APP" "$D/b spaces é.qsys"; o
 # End one design, then expect every other one to be running still with its window.
 ends_alone() {   # how, name
   local pid others
-  pid="$(pid_of "$2")"; others="$(open_designs | grep -v "^$pid ")"
+  pid="$(pid_of "$2")"; [ -n "$pid" ] || pid="$(pid_of "$2*")"; others="$(open_designs | grep -v "^$pid ")"
   [ -n "$pid" ] || { note "no open design named $2"; return 1; }
   note "$1 $2 ($pid)"
-  case "$1" in close) "$LIVE/quit" "$pid" ;; kill) kill -9 "$pid" ;; esac
+  case "$1" in close) "$LIVE/quit" "$pid" ;; kill) kill -9 "$pid" ;; discard) "$LIVE/quit" "$pid"; discard "$pid" ;; esac
   until_ok 30 gone "$pid" || { note "$2 did not end"; return 1; }
-  [ "$1" = close ] || { note_processes "just after the kill"; note_dock "just after the kill"; }
+  [ "$1" != kill ] || { note_processes "just after the kill"; note_dock "just after the kill"; }
   sleep 6   # the reaper looks every second
   until_ok 10 open_are "$others" || { note "expected: $others"; note "running: $(open_designs)"; return 1; }
-  note "still open: $(echo $others)"
+  note "still open: $(printf '%s' "$others" | tr '\n' ' ')"
 }
 close_in_order() { local name; open_three || return 1; for name in "$@"; do ends_alone close "$name" || return 1; done; all_gone; }
 kill_then_close() { open_three && ends_alone kill "$1" && ends_alone close "$2" && ends_alone close "$3" && all_gone; }
@@ -269,6 +269,13 @@ drive() {
   tr -d '\r' < "$out"
   [ "$(cat "$out.status")" = 0 ] || { note "drive $*: $(cat "$out.status")"; return 1; }
 }
+discard() {   # answer Don't Save if Designer asks
+  local i
+  for i in 1 2 3 4 5; do
+    gone "$1" && return
+    if has_window "Q-SYS Designer"; then note "Designer asked to save"; drive keys "Q-SYS Designer" d; return; fi
+  done
+}
 has_window() { drive list | awk -F'\t' -v title="$1" '$4 == title { found = 1 } END { exit !found }'; }
 # The design whose own process shows a message box.
 refused() { drive list | awk -F'\t' -v name="$1" '$4 == "MessageBox" { box[$1] = 1 } index($4, name) == 1 && $4 ~ / - Q-SYS Designer/ { pid = $1 } END { exit !(pid in box) }'; }
@@ -299,8 +306,8 @@ emulates() {   # Emulate in $1. Designer allows 1 at a time, so $2 is then refus
 }
 emulate_moves() {
   open_first a && open -a "$APP" "$D/c.qsys" && loads c && emulates a c && drive keys a f7 && sleep 3 && emulates c a || return 1
-  # The design that emulates closes: the other can take over.
-  ends_alone close c && drive keys a f6 && sleep 8 && ! refused a && drive keys a f7 && sleep 3 && ends_alone close a && all_gone
+  # The design that emulates closes: the other can take over. Emulating counts as a change to save.
+  ends_alone discard c && drive keys a f6 && sleep 8 && ! refused a && drive keys a f7 && sleep 3 && ends_alone discard a && all_gone
 }
 prefs() { find "$DATA/prefix/drive_c/users" -path '*/QSC/Q-Sys Designer/Prefs.xml' -print -quit; }
 starts_empty() {   # a launch with no design, once Designer has had time to open one by itself
