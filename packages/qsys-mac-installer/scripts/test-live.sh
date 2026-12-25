@@ -9,12 +9,16 @@
 #
 #   scripts/test-live.sh setup <Designer installer .exe>   once: provision the test copy
 #   scripts/test-live.sh run <design.qsys>                 each time: pass or fail for every case
+#   scripts/test-live.sh multi <design.qsys> [group]...    longer, for several designs at once. Groups:
+#                                                          crash orders edit emulate recent. Default: all
 #   scripts/test-live.sh remove                            delete the test copy
 #
 # QSYS_RES   an installer app's Contents/Resources, for setup. Default: app/Resources here.
 # QSYS_LIVE  where the test copy lives. Default: ~/.qsys-mac-live-test.
 #
-# It opens files with `open`. It cannot click, so check the Dock by eye.
+# It opens files with `open`. The edit, emulate and recent groups type into Designer with a Windows
+# program run in the same Wine (scripts/live/drive.c), so they need mingw-w64, and nobody should use
+# the keyboard or mouse meanwhile. It cannot click the Dock, so check that by eye.
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -24,6 +28,7 @@ WINE_BIN="$DATA/Wine Staging.app/Contents/Resources/wine/bin"
 APP="$LIVE/Q-SYS Live Test.app"
 TITLES="$LIVE/titles.log"
 LABEL=io.github.reowens.qsys-live-test
+JOB="$LABEL"
 LSREGISTER="/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister"
 
 say() { printf '\033[1;36m[live]\033[0m %s\n' "$*"; }
@@ -32,7 +37,7 @@ die() { printf '\033[1;31m[live] ERROR:\033[0m %s\n' "$*" >&2; exit 1; }
 # Wine needs the desktop session to open windows, which a plain SSH command does not have.
 in_desktop_session() {   # $1 = log file, then the command
   local log="$1"; shift
-  python3 - "$LIVE/$LABEL.plist" "$LABEL" "$log" "$@" <<'PY'
+  python3 - "$LIVE/$JOB.plist" "$JOB" "$log" "$@" <<'PY'
 import os, plistlib, sys
 path, label, log, *command = sys.argv[1:]
 names = [n for n in os.environ if n.startswith(("QSYS_", "WINE", "DOTNET_", "LIBGL_")) or n in ("WRAP_HOME", "CACHE", "PATH", "HOME", "LANG", "TMPDIR")]
@@ -42,8 +47,8 @@ with open(path, "wb") as f:
     plistlib.dump({"Label": label, "ProgramArguments": command, "EnvironmentVariables": env, "RunAtLoad": True,
                    "ProcessType": "Interactive", "StandardOutPath": log, "StandardErrorPath": log}, f)
 PY
-  launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
-  launchctl bootstrap "gui/$(id -u)" "$LIVE/$LABEL.plist"
+  launchctl bootout "gui/$(id -u)/$JOB" 2>/dev/null || true
+  launchctl bootstrap "gui/$(id -u)" "$LIVE/$JOB.plist"
 }
 
 need_desktop() {
@@ -109,7 +114,14 @@ PY
 }
 
 # --- what is running, for this test copy only ---
-processes() { ps -axww -o pid=,command= | awk -v live="$LIVE/" '{ pid = $1; sub(/^ *[0-9]+ /, "") } index($0, live) == 1 { print pid, $0 }'; }
+owned() {
+  [ "$LIVE/owned" -nt "$ROOT/scripts/live/owned.c" ] || clang -O2 -o "$LIVE/owned" "$ROOT/scripts/live/owned.c"
+  "$LIVE/owned" "$DATA" "$APP" | tr '\n' ' '
+}
+processes() {   # process ID, then command line
+  ps -axww -o pid=,command= | awk -v pids="$(owned)" 'BEGIN { n = split(pids, p, " "); for (i = 1; i <= n; i++) ours[p[i]] = 1 }
+    { pid = $1; sub(/^ *[0-9]+ /, "") } pid in ours { print pid, $0 }'
+}
 designers() { processes | grep -i 'Q-Sys Designer\.exe' | grep -v BrowserSubprocess | awk '{print $1}' || true; }
 has_title() { awk -F'\t' -v t="$1 - Q-SYS Designer" 'index($2, t) == 1 {found = 1} END {exit !found}' "$TITLES"; }
 until_ok() { local tries=$(( $1 * 4 )) i; shift; for ((i = 0; i < tries; i++)); do "$@" && return 0; sleep 0.25; done; return 1; }
@@ -118,7 +130,7 @@ nothing_left() { [ -z "$(processes)" ]; }
 only() { [ "$(designers)" = "$1" ]; }
 quit() { # shellcheck disable=SC2046
   "$LIVE/quit" $(designers); }
-forget() { : > "$TITLES"; }
+forget() { : > "$TITLES"; rm -rf "$TITLES.now"; mkdir -p "$TITLES.now"; }
 loads() { until_ok "${2:-90}" has_title "$1"; }
 
 FAILED=0; CASE_START=0
@@ -126,11 +138,27 @@ begin() { CASE="$1"; CASE_START=$SECONDS; }
 result() { if [ "$1" = 0 ]; then say "  pass  $CASE ($((SECONDS - CASE_START)) s)"; else say "  FAIL  $CASE ($((SECONDS - CASE_START)) s)"; FAILED=$((FAILED + 1)); fi; }
 check() { begin "$1"; shift; if "$@"; then result 0; else result 1; fi; }
 
-cleanup() {
+stop_all() {
+  nothing_left && return
   quit 2>/dev/null || true
-  until_ok 15 nothing_left || { WINEPREFIX="$DATA/prefix" "$WINE_BIN/wineserver" -k 2>/dev/null || true; processes | awk '{print $1}' | xargs kill 2>/dev/null || true; }
+  until_ok 15 nothing_left && return
+  WINEPREFIX="$DATA/prefix" "$WINE_BIN/wineserver" -k 2>/dev/null || true
+  local signal
+  for signal in TERM KILL; do
+    processes | awk '{print $1}' | xargs kill -s "$signal" 2>/dev/null || true
+    until_ok 5 nothing_left && return
+  done
+}
+cleanup() {
+  stop_all
   launchctl bootout "gui/$(id -u)/$LABEL" 2>/dev/null || true
+  launchctl bootout "gui/$(id -u)/$LABEL.drive" 2>/dev/null || true
   "$LSREGISTER" -u "$APP" >/dev/null 2>&1 || true
+}
+in_wine() {   # the launcher's environment (designerEnv in DataDir.swift), then the command
+  WINEPREFIX="$DATA/prefix" WINELOADER="$WINE_BIN/wine" WINEDEBUG=fixme-all,err-all DOTNET_EnableWriteXorExecute=0 \
+  DOTNET_ROOT='C:\Program Files\dotnet' DOTNET_ROOT_X64='C:\Program Files\dotnet' \
+  LIBGL_ALWAYS_SOFTWARE=1 WINEDLLOVERRIDES='mshtml=d;mountmgr.sys=d' "$@"
 }
 
 quick_opens() {
@@ -150,11 +178,9 @@ helper_passes_on() {
   first="$(designers)"
   exe="$(find "$DATA/prefix/drive_c" -iname 'Q-Sys Designer.exe' -print -quit)"
   forget
-  WINEPREFIX="$DATA/prefix" WINELOADER="$WINE_BIN/wine" WINEDEBUG=fixme-all,err-all DOTNET_EnableWriteXorExecute=0 \
-  DOTNET_ROOT='C:\Program Files\dotnet' DOTNET_ROOT_X64='C:\Program Files\dotnet' \
-  LIBGL_ALWAYS_SOFTWARE=1 WINEDLLOVERRIDES='mshtml=d;mountmgr.sys=d' QSYS_MENU_NAME="Q-SYS Designer" \
-  QSYS_LAUNCHER_APP="$APP" QSYS_TITLE_LOG="$TITLES" LIVE_INSERT="$DATA/appmenu.dylib:$DATA/titles.dylib" \
-    in_desktop_session "$LIVE/wine-direct.log" "$WINE_BIN/wine" "$exe" "Z:${D//\//\\}\\b spaces é.qsys"
+  QSYS_MENU_NAME="Q-SYS Designer" QSYS_LAUNCHER_APP="$APP" QSYS_TITLE_LOG="$TITLES" \
+  LIVE_INSERT="$DATA/appmenu.dylib:$DATA/titles.dylib" \
+    in_wine in_desktop_session "$LIVE/wine-direct.log" "$WINE_BIN/wine" "$exe" "Z:${D//\//\\}\\b spaces é.qsys"
   loads "b spaces é" || return 1
   unregistered="$(designers | grep -vxF "$first")"
   # shellcheck disable=SC2086
@@ -174,7 +200,156 @@ plain_launch() { forget; open "$APP"; loads untitled; }
 close_all() { quit; until_ok 45 nothing_left; }
 designs_unchanged() { local f; for f in "$D/"*.qsys; do cmp -s "$1" "$f" || return 1; done; }
 
-run() {
+# --- several designs at once ---
+note() { printf '%s  %s\n' "$(date +%T)" "$*" >> "$LIVE/multi.log"; }
+note_processes() { note "$1:"; ps -axww -o pid=,ppid=,command= | awk -v pids="$(owned)" 'BEGIN { n = split(pids, p, " "); for (i = 1; i <= n; i++) ours[p[i]] = 1 }
+  $1 in ours { print "    " substr($0, 1, 150) }' >> "$LIVE/multi.log"; }
+note_dock() { note "registered with macOS, $1: $(lsappinfo list | grep -B1 -A4 -F "$LIVE/" | tr -s ' \n' ' ' || true)"; }
+fresh_designs() { local name; rm -rf "$D"; mkdir -p "$D"; for name in a "b spaces é" c d; do cp "$DESIGN" "$D/$name.qsys"; done; }
+
+# Every open design as "process ID, name", with a star while it has unsaved edits. A Designer whose
+# window has not been seen in the last 5 seconds has no name.
+open_designs() {
+  local pid
+  for pid in $(designers); do
+    awk -F'\t' -v pid="$pid" -v now="$(date +%s)" 'now - $1 <= 5 { sub(/ - Q-SYS Designer.*/, "", $2); name = $2 } END { print pid, name }' "$TITLES.now/$pid" 2>/dev/null || echo "$pid"
+  done | sort
+}
+pid_of() { open_designs | awk -v name="$1" '{ pid = $1; sub(/^[0-9]+ /, "") } $0 == name { print pid }'; }
+has_design() { [ -n "$(pid_of "$1")" ]; }
+open_are() { [ "$(open_designs)" = "$1" ]; }
+gone() { ! kill -0 "$1" 2>/dev/null; }
+all_gone() {
+  until_ok 45 nothing_left || { note_processes "LEFT RUNNING after the last design closed"; note_dock "after the last close"; return 1; }
+  note_dock "after the last close"
+}
+open_first() { stop_all; forget; open -a "$APP" "$D/$1.qsys"; loads "$1"; }
+open_three() { open_first a || return 1; open -a "$APP" "$D/b spaces é.qsys"; open -a "$APP" "$D/c.qsys"; until_ok 90 has_design "b spaces é" && until_ok 90 has_design c && until_ok 10 has_design a; }
+
+# End one design, then expect every other one to be running still with its window.
+ends_alone() {   # how, name
+  local pid others
+  pid="$(pid_of "$2")"; others="$(open_designs | grep -v "^$pid ")"
+  [ -n "$pid" ] || { note "no open design named $2"; return 1; }
+  note "$1 $2 ($pid)"
+  case "$1" in close) "$LIVE/quit" "$pid" ;; kill) kill -9 "$pid" ;; esac
+  until_ok 30 gone "$pid" || { note "$2 did not end"; return 1; }
+  [ "$1" = close ] || { note_processes "just after the kill"; note_dock "just after the kill"; }
+  sleep 6   # the reaper looks every second
+  until_ok 10 open_are "$others" || { note "expected: $others"; note "running: $(open_designs)"; return 1; }
+  note "still open: $(echo $others)"
+}
+close_in_order() { local name; open_three || return 1; for name in "$@"; do ends_alone close "$name" || return 1; done; all_gone; }
+kill_then_close() { open_three && ends_alone kill "$1" && ends_alone close "$2" && ends_alone close "$3" && all_gone; }
+kill_only() { open_first a && ends_alone kill a && all_gone; }
+
+# Run scripts/live/drive.c inside the test copy's Wine.
+drive() {
+  local out="$LIVE/drive.out" JOB="$LABEL.drive"
+  rm -f "$out" "$out.status"
+  in_wine in_desktop_session "$LIVE/drive.log" /bin/bash -c '"$1" "${@:3}" > "$2"; echo $? > "$2.status"' _ "$WINE_BIN/wine" "$out" "$LIVE/drive.exe" "$@"
+  until_ok 40 [ -s "$out.status" ] || return 1
+  tr -d '\r' < "$out"
+  [ "$(cat "$out.status")" = 0 ] || { note "drive $*: $(cat "$out.status")"; return 1; }
+}
+has_window() { drive list | awk -F'\t' -v title="$1" '$4 == title { found = 1 } END { exit !found }'; }
+# The design whose own process shows a message box.
+refused() { drive list | awk -F'\t' -v name="$1" '$4 == "MessageBox" { box[$1] = 1 } index($4, name) == 1 && $4 ~ / - Q-SYS Designer/ { pid = $1 } END { exit !(pid in box) }'; }
+# The first word of the name finds its window. Go to the page before the open one, which may be empty.
+edit() { drive keys "${1%% *}" ctrl+shift+tab && drive keys "${1%% *}" ctrl+a delete && until_ok 15 has_design "$1*"; }
+save() {
+  drive keys "${1%% *}" ctrl+s; sleep 3
+  ! has_window "Version Mismatch" || drive keys "Version Mismatch" enter   # the design is from an older Designer
+  until_ok 20 saved "$1"
+}
+saved() { has_design "$1" && ! cmp -s "$DESIGN" "$D/$1.qsys"; }
+edit_survives() {
+  open_three && edit "b spaces é" && ends_alone close a && ends_alone kill c || return 1
+  note "still open: $(open_designs)"
+  has_design "b spaces é*" && cmp -s "$DESIGN" "$D/b spaces é.qsys" && save "b spaces é" && ends_alone close "b spaces é" && all_gone
+}
+emulates() {   # Emulate in $1. Designer allows 1 at a time, so $2 is then refused.
+  local i
+  for i in 1 2 3 4; do
+    drive keys "$1" f6 || return 1; sleep 8
+    refused "$1" || break
+    drive keys MessageBox enter; sleep 3
+  done
+  drive keys "$2" f6 || return 1; sleep 5
+  refused "$2" || { note "$2 was not refused while $1 should be emulating"; return 1; }
+  note "$1 emulates, $2 is refused"
+  drive keys MessageBox enter
+}
+emulate_moves() {
+  open_first a && open -a "$APP" "$D/c.qsys" && loads c && emulates a c && drive keys a f7 && sleep 3 && emulates c a || return 1
+  # The design that emulates closes: the other can take over.
+  ends_alone close c && drive keys a f6 && sleep 8 && ! refused a && drive keys a f7 && sleep 3 && ends_alone close a && all_gone
+}
+prefs() { find "$DATA/prefix/drive_c/users" -path '*/QSC/Q-Sys Designer/Prefs.xml' -print -quit; }
+starts_empty() {   # a launch with no design, once Designer has had time to open one by itself
+  forget; open "$APP"; loads untitled || return 1
+  sleep 15; note "a launch with no design shows: $(open_designs)"
+  has_design untitled && ends_alone close untitled && all_gone
+}
+recent_design() {   # saving puts the design on Designer's recent list
+  open_first a && edit a && save a && ends_alone close a && all_gone || return 1
+  grep -q 'a\.qsys' "$(prefs)" || { note "a is not on the recent list"; return 1; }
+}
+deleted_design() { rm "$D/a.qsys"; grep -q 'a\.qsys' "$(prefs)" && starts_empty; }
+missing_argument() {   # a missing path given as a plain argument, as a script might
+  stop_all; forget; open -n -a "$APP" --args "$D/gone.qsys"
+  until_ok 60 grep -q 'Q-SYS Designer' "$TITLES" || { note_processes "a missing path as an argument: no window"; return 1; }
+  sleep 10; note "a missing path as an argument shows: $(open_designs); windows: $(drive list | cut -f4 | tr '\n' ';')"
+  has_design untitled || has_window MessageBox || return 1
+  stop_all
+}
+
+crash_group() {
+  check "killing the first of 3 designs leaves the others, and nothing after them" kill_then_close a "b spaces é" c
+  check "killing a later design does the same" kill_then_close c a "b spaces é"
+  check "killing the only design leaves nothing" kill_only
+}
+orders_group() {
+  local b="b spaces é"
+  check "3 designs closed in the order 1 2 3" close_in_order a "$b" c
+  check "3 designs closed in the order 1 3 2" close_in_order a c "$b"
+  check "3 designs closed in the order 2 1 3" close_in_order "$b" a c
+  check "3 designs closed in the order 2 3 1" close_in_order "$b" c a
+  check "3 designs closed in the order 3 1 2" close_in_order c a "$b"
+  check "3 designs closed in the order 3 2 1" close_in_order c "$b" a
+}
+edit_group() { check "an unsaved edit survives another design closing and another crashing" edit_survives; }
+emulate_group() { check "Emulate moves between designs" emulate_moves; }
+recent_group() {
+  check "a saved design is on the recent list" recent_design
+  check "a launch with no design, last one present" starts_empty
+  check "a launch with no design, last one deleted" deleted_design
+  check "a launch with a missing path as an argument" missing_argument
+  check "a launch with a missing design" missing_file
+}
+
+multi() {
+  local group groups
+  DESIGN="$1"; shift
+  if [ $# = 0 ]; then groups="crash orders edit emulate recent"; else groups="$*"; fi
+  for group in $groups; do case "$group" in
+    crash|orders) ;;
+    edit|emulate|recent)
+      command -v x86_64-w64-mingw32-gcc >/dev/null || die "$group needs mingw-w64 (brew install mingw-w64)." ;;
+    *) die "no such group: $group" ;;
+  esac; done
+  prepare "$DESIGN"
+  case " $groups " in *" edit "*|*" emulate "*|*" recent "*)
+    x86_64-w64-mingw32-gcc -municode -O2 -o "$LIVE/drive.exe" "$ROOT/scripts/live/drive.c" || die "drive.c did not build" ;;
+  esac
+  : > "$LIVE/multi.log"
+  say "opening designs (Designer windows will appear on this Mac)"
+  for group in $groups; do note "== $group"; fresh_designs; "${group}_group"; stop_all; done
+  [ "$FAILED" = 0 ] || die "$FAILED failed. Logs are in $LIVE; multi.log says what was running."
+  say "all passed in $SECONDS s"
+}
+
+prepare() {
   local design="$1"
   need_desktop
   export DOTNET_ROOT=/nonexistent/dotnet DOTNET_ROOT_X64=/nonexistent/dotnet   # `open` passes these on; the launcher must not
@@ -184,11 +359,16 @@ run() {
   trap 'cleanup; rmdir "$LIVE/lock" 2>/dev/null || true' EXIT
   trap 'exit 130' INT TERM HUP
   nothing_left || cleanup
+  rm -f "$LIVE/wine.log" "$LIVE/wine-direct.log"
   say "building this checkout's launcher"
   build
-  D="$LIVE/designs"; rm -rf "$D"; mkdir -p "$D"; forget
-  local name; for name in a "b spaces é" c d; do cp "$design" "$D/$name.qsys"; done
+  D="$LIVE/designs"; DESIGN="$design"; fresh_designs; forget
   "$LSREGISTER" -f "$APP"
+}
+
+run() {
+  local design="$1"
+  prepare "$design"
   say "opening designs (Designer windows will appear on this Mac)"
   check "3 designs opened in quick succession, Designer closed" quick_opens
   check "another design while Designer runs" running_open
@@ -213,6 +393,7 @@ remove() {
 
 case "${1:-}:$#" in
   setup:2|run:2) "$1" "$2" ;;
+  multi:[2-7]) shift; multi "$@" ;;
   remove:1) remove ;;
-  *) sed -n '5,18p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
+  *) sed -n '5,22p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2; exit 2 ;;
 esac
