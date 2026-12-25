@@ -130,7 +130,8 @@ export async function packPackages(source, context) {
   for (const name of ['qsys-linux', 'qsys-qrc']) {
     const directory = path.join(source, 'packages', name);
     const { stdout } = await command('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', context], { cwd: directory });
-    const [packed] = JSON.parse(stdout);
+    // npm 11 prints an array, npm 12 an object keyed by package name.
+    const [packed] = Object.values(JSON.parse(stdout));
     const required = name === 'qsys-linux'
       ? ['bin/qsys-linux.mjs', 'lib/qsys_linux.py', 'lib/support/assemble-msi.py', 'lib/support/fonts/LICENSE.txt']
       : ['dist/index.js', 'dist/qrc.js', 'dist/index.d.ts'];

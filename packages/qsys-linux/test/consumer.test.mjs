@@ -11,7 +11,8 @@ test('packed npm consumer has its recipe, helpers, and fonts without a sibling c
   const temporary = mkdtempSync(path.join(os.tmpdir(), 'qsys-linux-consumer-'));
   try {
     execFileSync(process.execPath, ['scripts/build.mjs'], { cwd: root });
-    const packed = JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', temporary], { cwd: root, encoding: 'utf8' }))[0];
+    // npm 11 prints an array, npm 12 an object keyed by package name.
+    const [packed] = Object.values(JSON.parse(execFileSync('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', temporary], { cwd: root, encoding: 'utf8' })));
     const names = packed.files.map(f => f.path);
     assert.ok(names.includes('lib/support/assemble-msi.py'));
     assert.ok(names.includes('lib/support/fonts/LICENSE.txt'));
