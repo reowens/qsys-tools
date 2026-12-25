@@ -136,9 +136,10 @@ fixtures and logs are not included here.
 `phases.json` separates actual provisioning from application acceptance. A failed
 provisioning phase prevents UI work. The host also checks both phase receipts and
 the selected installer hash before accepting a passing UI result. Cancellation
-stops the attached Docker CLI without signal proxying, delivers one bounded
-container stop, exports artifacts only after confirmed stop, and removes only
-resources with the run's ownership label. Repeated signals cannot interrupt the
+stops the attached Docker CLI without signal proxying (a create already sent to
+the daemon is allowed to finish first, so it cannot appear after cleanup),
+delivers one bounded container stop, exports artifacts only after confirmed stop,
+and removes only resources with the run's ownership label. Repeated signals cannot interrupt the
 entrypoint's cleanup grace.
 
 Artifact export uses `docker cp ... -` and a bounded descriptor-relative host
@@ -157,8 +158,10 @@ the cache. Before provisioning, recognized interrupted downloads and old helper 
 directories are removed and recorded. Unknown files, links and invalid archive
 hashes are refused. Apt helpers use per-run scratch instead of the persistent
 cache; the cache is checked again after application acceptance. If container
-removal cannot be confirmed, its cache lease is deliberately retained. After a
-host crash or forced driver kill, inspect the lease container's ownership label
+removal cannot be confirmed, its cache lease is deliberately retained. If the
+test container cannot be inspected after three attempts, the container and the
+run's volumes are retained too, because its artifacts have not been exported.
+After a host crash or forced driver kill, inspect the lease container's ownership label
 and all containers from that run; remove the lease manually only after its cache
 users have stopped and been removed. Removing the cache volume alone does not
 release that lease.

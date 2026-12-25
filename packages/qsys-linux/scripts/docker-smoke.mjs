@@ -6,6 +6,7 @@ import { constants, createReadStream, realpathSync } from 'node:fs';
 import { access, chmod, link, lstat, mkdir, open, readFile, readdir, realpath, stat, statfs, unlink, writeFile } from 'node:fs/promises';
 import { createHash, randomUUID } from 'node:crypto';
 import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
 import { pipeline } from 'node:stream/promises';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -487,6 +488,15 @@ export async function runSmoke(options = {}) {
     const receipt = { schemaVersion: 1, runId: id, invokingPlatform: process.platform, invokingArch: process.arch, image: opts.image, platform, artifacts, execution: { mode: opts.execution }, inputs: Object.fromEntries(files.map(file => [file.name, file.sha256])), startedAt: new Date().toISOString(), budget: { memory, cpus, shm }, localMacParity: 'limited to recorded container cases; no native macOS or host desktop acceptance' };
     const call = (args, settings = {}) => command(docker, [...(context ? ['--context', context] : []), ...args], { signal: controller.signal, ...settings });
     const resources = [];
+    // Killing the CLI does not cancel a create the daemon already accepted. Let
+    // it finish (bounded by the command timeout), then honour the interruption.
+    // Without a daemon answer the resource may still appear after the failure.
+    const unanswered = new Set();
+    async function create(args, name) {
+      controller.signal.throwIfAborted();
+      try { await call(args, { signal: undefined }); }
+      catch (error) { if (!/error response from daemon/i.test(error.stderr || '')) unanswered.add(name); throw error; }
+    }
     const snapshot = (phase, state = 'incomplete') => journal.append({
       schemaVersion: 1, runId: id, state, phase, context: context || opts.context || null,
       dockerEndpoint: receipt.dockerEndpoint || null, image: opts.image, imageId: receipt.imageId || null,
@@ -499,9 +509,10 @@ export async function runSmoke(options = {}) {
       let resource = resources.find(item => item.type === 'container' && item.name === name);
       if (!resource) { resource = { type: 'container', role, name, state: 'intended' }; resources.push(resource); }
       await snapshot(`allocate-${role}`);
-      await call(['create', '--name', name, '--label', `${label}=${id}`, '--platform', platform, '--pull', 'never', '--user', '1000:1000', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '2048', '--memory', String(memory), '--cpus', String(cpus), '--shm-size', String(shm), ...argv]);
+      await create(['create', '--name', name, '--label', `${label}=${id}`, '--platform', platform, '--pull', 'never', '--user', '1000:1000', '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges', '--pids-limit', '2048', '--memory', String(memory), '--cpus', String(cpus), '--shm-size', String(shm), ...argv], name);
       resource.state = 'acquired';
       await snapshot(`acquired-${role}`);
+      controller.signal.throwIfAborted();
       return name;
     }
     try {
@@ -546,7 +557,7 @@ export async function runSmoke(options = {}) {
         let cached = await call(['volume', 'inspect', opts.cacheVolume], { allowFailure: true });
         if (cached.code !== 0) {
           if (!/no such volume/i.test(cached.stderr)) throw new Error(`Cannot inspect download cache: ${cached.stderr}`);
-          await call(['volume', 'create', '--label', `${cacheLabel}=v1`, opts.cacheVolume]);
+          await create(['volume', 'create', '--label', `${cacheLabel}=v1`, opts.cacheVolume], opts.cacheVolume);
           cached = await call(['volume', 'inspect', opts.cacheVolume]);
         }
         if (JSON.parse(cached.stdout)[0]?.Labels?.[cacheLabel] !== 'v1') throw new Error('Refusing a foreign/unlabeled download cache volume');
@@ -567,7 +578,7 @@ export async function runSmoke(options = {}) {
         const resource = { type: 'volume', role, name, state: 'intended' };
         resources.push(resource);
         await snapshot(`allocate-${role}`);
-        await call(['volume', 'create', '--label', `${label}=${id}`, name]);
+        await create(['volume', 'create', '--label', `${label}=${id}`, name], name);
         resource.state = 'acquired';
         await snapshot(`acquired-${role}`);
         volumes[role] = name;
@@ -597,13 +608,24 @@ export async function runSmoke(options = {}) {
     finally {
       try { await snapshot('cleanup'); } catch (error) { cleanupErrors.push(`Journal: ${error.message}`); }
       // Stop the process before export; do not let a signal prevent diagnostic export.
-      let testOwned = false;
+      let testOwned = false, testUnverified = false;
       if (testContainer) {
-        try {
-          const data = JSON.parse((await call(['inspect', testContainer], { signal: undefined, timeout: 15000 })).stdout)[0];
-          if (data.Config?.Labels?.[label] !== id) throw new Error(`Refusing stop/export: ownership label mismatch on ${testContainer}`);
-          testOwned = true;
-        } catch (error) { if (!/no such (?:container|object)/i.test(error.message)) cleanupErrors.push(error.message); }
+        // One lost answer must not cost the diagnostics, so ask again first.
+        for (let attempt = 1; attempt <= 3; attempt++) {
+          let data;
+          testUnverified = false;
+          try { data = JSON.parse((await call(['inspect', testContainer], { signal: undefined, timeout: 15000 })).stdout)[0]; }
+          catch (error) {
+            if (/no such (?:container|object)/i.test(error.message)) break;
+            testUnverified = true;
+            if (attempt === 3) cleanupErrors.push(error.message);
+            else await delay(1000);
+            continue;
+          }
+          if (data?.Config?.Labels?.[label] === id) testOwned = true;
+          else cleanupErrors.push(`Refusing stop/export: ownership label mismatch on ${testContainer}`);
+          break;
+        }
       }
       if (testOwned) {
         let stopped = false;
@@ -631,15 +653,23 @@ export async function runSmoke(options = {}) {
         try { await snapshot(phase); } catch (error) { cleanupErrors.push(`Journal: ${error.message}`); }
       };
       let containersRemoved = true;
+      if (testUnverified) cleanupErrors.push(`Retaining ${testContainer} and this run's volumes: the container could not be inspected, so it was not stopped and its artifacts were not exported`);
       for (const resource of [...owned].reverse()) {
+        if (testUnverified && (resource.type === 'volume' || resource.name === testContainer)) { containersRemoved = false; continue; }
         if (resource.name === cacheLease && !containersRemoved) {
           cleanupErrors.push(`Retaining cache lease ${cacheLease}: container removal was not confirmed; inspect its run label and remaining containers before manually removing the lease`);
           continue;
         }
         try {
-          const inspection = await call([resource.type === 'container' ? 'inspect' : 'volume', ...(resource.type === 'container' ? [] : ['inspect']), resource.name], { signal: undefined, allowFailure: true, timeout: 15000 });
+          const inspect = () => call([resource.type === 'container' ? 'inspect' : 'volume', ...(resource.type === 'container' ? [] : ['inspect']), resource.name], { signal: undefined, allowFailure: true, timeout: 15000 });
+          const absent = inspection => inspection.code !== 0 && /no such (?:container|volume|object)/i.test(inspection.stderr);
+          let inspection = await inspect();
+          for (const settled = Date.now() + 10000; unanswered.has(resource.name) && absent(inspection) && Date.now() < settled;) {
+            await delay(500);
+            inspection = await inspect();
+          }
           if (inspection.code !== 0) {
-            if (/no such (?:container|volume|object)/i.test(inspection.stderr)) {
+            if (absent(inspection)) {
               resources.find(item => item.name === resource.name).state = 'absent';
               continue;
             }
