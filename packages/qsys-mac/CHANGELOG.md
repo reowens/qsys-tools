@@ -6,6 +6,19 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.1.12] - 2026-12-24
+
+### Changed
+
+- `DEFAULT_RELEASE` now points at the `qsys-mac-installer 0.1.12` signed DMG. With it, double-clicking
+  a `.qsys` file opens it in Designer; an app that already handles `.qsys` files keeps them. To get this
+  on an existing installation, run `install` again with your QSC installer.
+
+### Fixed
+
+- With the same DMG, a design opened just as the last one closes is no longer at risk of being stopped
+  with it, and Designer starts when `DOTNET_ROOT` is set in the terminal that opens it.
+
 ## [0.1.11] - 2026-11-12
 
 ### Changed
