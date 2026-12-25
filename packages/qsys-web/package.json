@@ -1,0 +1,25 @@
+{
+  "name": "qsys-web",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Local browser launcher for Q-SYS Designer in Docker",
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "bin": {
+    "qsys-web": "./cli.mjs"
+  },
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
+  "files": [
+    "cli.mjs"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/reowens/qsys-tools.git",
+    "directory": "packages/qsys-web"
+  }
+}

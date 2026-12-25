@@ -1,0 +1,12 @@
+**
+!packages/
+!packages/qsys-linux/
+!packages/qsys-linux/docker/
+!packages/qsys-linux/docker/web/
+!packages/qsys-linux/docker/web/gate.mjs
+!packages/qsys-linux/docker/web/index.html
+!packages/qsys-linux/docker/web/session.mjs
+!packages/qsys-linux/docker/web/refresh-wine-theme.py
+!packages/qsys-mac-installer/
+!packages/qsys-mac-installer/lib/
+!packages/qsys-mac-installer/lib/refresh-wine-theme.c

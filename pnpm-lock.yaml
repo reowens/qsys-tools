@@ -65,6 +65,8 @@ importers:
 
   packages/qsys-qrc: {}
 
+  packages/qsys-web: {}
+
 packages:
 
   '@esbuild/aix-ppc64@0.28.2':
