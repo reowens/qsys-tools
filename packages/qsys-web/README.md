@@ -34,3 +34,6 @@ open the link there.
 Use `/work/designs` in Designer to keep designs across sessions. `stop`
 removes the viewer container and its session key. The workspace volume keeps
 Designer and your designs for the next `start`.
+
+Some dialogs, such as **File > Design Properties**, open with a black band
+along the right and bottom edges. It covers nothing in the dialog.
