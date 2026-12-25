@@ -608,7 +608,7 @@ export async function runSmoke(options = {}) {
     finally {
       try { await snapshot('cleanup'); } catch (error) { cleanupErrors.push(`Journal: ${error.message}`); }
       // Stop the process before export; do not let a signal prevent diagnostic export.
-      let testOwned = false, testUnverified = false;
+      let testOwned = false, testUnverified = false, stopped = false;
       if (testContainer) {
         // One lost answer must not cost the diagnostics, so ask again first.
         for (let attempt = 1; attempt <= 3; attempt++) {
@@ -628,7 +628,6 @@ export async function runSmoke(options = {}) {
         }
       }
       if (testOwned) {
-        let stopped = false;
         try {
           await call(['stop', '--time', '30', testContainer], { signal: undefined, timeout: 40000 });
           stopped = true;
@@ -653,9 +652,21 @@ export async function runSmoke(options = {}) {
         try { await snapshot(phase); } catch (error) { cleanupErrors.push(`Journal: ${error.message}`); }
       };
       let containersRemoved = true;
-      if (testUnverified) cleanupErrors.push(`Retaining ${testContainer} and this run's volumes: the container could not be inspected, so it was not stopped and its artifacts were not exported`);
+      // The volumes hold the only copy of artifacts that were not exported.
+      const retain = testUnverified || (testOwned && !exported);
+      if (retain) {
+        const reason = testUnverified ? 'the container could not be inspected, so it was not stopped and its artifacts were not exported'
+          : stopped ? 'its artifacts were not exported' : 'its stop was not confirmed, so it may still be running and its artifacts were not exported';
+        const cli = `docker${context ? ` --context '${context}'` : ''}`;
+        cleanupErrors.push(`Retaining ${testContainer} and this run's volumes: ${reason}. They include the installer and any design. To recover, run: ${cli} stop ${testContainer}; ${cli} cp ${testContainer}:/artifacts/. <empty directory>. Then remove them: ${cli} rm --volumes ${testContainer}; ${cli} volume rm $(${cli} volume ls --quiet --filter label=${label}=${id})`);
+      }
       for (const resource of [...owned].reverse()) {
-        if (testUnverified && (resource.type === 'volume' || resource.name === testContainer)) { containersRemoved = false; continue; }
+        if (retain && (resource.type === 'volume' || resource.name === testContainer)) {
+          // A stopped container no longer uses the cache, so its lease can go.
+          if (!stopped) containersRemoved = false;
+          resources.find(item => item.name === resource.name).state = 'retained';
+          continue;
+        }
         if (resource.name === cacheLease && !containersRemoved) {
           cleanupErrors.push(`Retaining cache lease ${cacheLease}: container removal was not confirmed; inspect its run label and remaining containers before manually removing the lease`);
           continue;

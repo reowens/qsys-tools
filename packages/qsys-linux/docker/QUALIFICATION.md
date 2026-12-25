@@ -161,8 +161,11 @@ directories are removed and recorded. Unknown files, links and invalid archive
 hashes are refused. Apt helpers use per-run scratch instead of the persistent
 cache; the cache is checked again after application acceptance. If container
 removal cannot be confirmed, its cache lease is deliberately retained. If the
-test container cannot be inspected after three attempts, the container and the
-run's volumes are retained too, because its artifacts have not been exported.
+test container cannot be inspected after three attempts, cannot be stopped, or
+its artifacts cannot be exported, the container and the run's volumes are
+retained too. They hold the only copy of the results, and also the installer and
+any design. The run fails, and its output gives the commands that copy the results
+out and remove what was kept.
 After a host crash or forced driver kill, inspect the lease container's ownership label
 and all containers from that run; remove the lease manually only after its cache
 users have stopped and been removed. Removing the cache volume alone does not
