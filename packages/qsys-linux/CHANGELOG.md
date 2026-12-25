@@ -2,11 +2,18 @@
 
 ## [Unreleased]
 
+## [0.1.5] - 2026-12-25
+
 ### Added
 
 - Double-clicking a `.qsys` file opens it in Designer. `install` declares the file type for your user and
   `remove` takes it away. An application that already handles `.qsys` files keeps them. To get this on an
   existing installation, run `install` again with the same QSC ZIP.
+
+### Known problem
+
+- Dragging a file from another application onto an open design can freeze Designer, and closing it by
+  force loses unsaved work. Open files by double-clicking them or with File > Open instead.
 
 ## [0.1.4] - 2026-11-14
 
