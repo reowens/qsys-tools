@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Q-SYS Designer</title>
+<style>
+  * { box-sizing: border-box }
+  body { margin: 0; height: 100dvh; display: grid; grid-template-rows: 44px 1fr; background: #161a20; color: #f0f3f7; font: 14px system-ui, sans-serif }
+  header { display: flex; align-items: center; gap: 16px; padding: 0 16px; border-bottom: 1px solid #39404a }
+  #status { color: #bcc7d6 }
+  #clipboard { display: flex; margin-left: auto; gap: 8px }
+  button { background: #232c38; color: inherit; border: 1px solid #4e5c70; border-radius: 4px; padding: 4px 8px; font: inherit }
+  button:disabled { opacity: .55 }
+  #desktop { min-height: 0; overflow: hidden }
+  [hidden] { display: none !important }
+  #setup { grid-row: 2; align-self: start; width: min(420px, calc(100% - 32px)); margin: 72px auto 0; padding: 24px; border: 1px solid #39404a; border-radius: 8px; background: #1e242d }
+  #setup h1 { margin: 0 0 12px; font-size: 22px }
+  #setup p { color: #bcc7d6; line-height: 1.5 }
+  #install-designer { margin-top: 8px; padding: 8px 14px }
+  #version-warning { color: #f4cb83 }
+</style>
+<header>
+  <strong>Q-SYS Designer</strong><span id="status" role="status">Connecting</span>
+  <span id="version-warning" hidden></span>
+  <div id="clipboard" hidden>
+    <button id="send-clipboard" type="button" disabled>Send clipboard to Designer</button>
+    <button id="receive-clipboard" type="button" disabled>Copy Designer clipboard</button>
+  </div>
+</header>
+<main id="setup">
+  <h1>Set up Designer</h1>
+  <p id="setup-detail">Checking your session…</p>
+  <button id="install-designer" type="button" hidden>Install Designer</button>
+</main>
+<main id="desktop" aria-label="Designer desktop" hidden></main>
+<script type="module" src="/viewer.mjs"></script>
+</html>

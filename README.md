@@ -24,6 +24,7 @@ code, no SDK, no hardware required for development.**
 | [`qsys-mac`](packages/qsys-mac) | npm bootstrapper (command: `qsys-mac`) — downloads/verifies the signed Q-SYS Mac Installer DMG and delegates to its helper |
 | [`qsys-mac-installer`](packages/qsys-mac-installer) | **Q-SYS Designer for macOS** — signed/notarized BYO-installer wrapper app + DMG source |
 | [`qsys-linux`](packages/qsys-linux) | **Q-SYS Designer for Ubuntu 26.04 x86-64** — per-user Wine/.NET 10 setup and desktop launcher (command: `qsys-linux`) |
+| [`qsys-web`](packages/qsys-web) | **Experimental, not published:** Q-SYS Designer in a browser tab, from a Docker container on your own Linux computer |
 
 ## Quick start — shell
 

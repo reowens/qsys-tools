@@ -298,7 +298,9 @@ class Smoke:
         self.activate(self.window)
         state = self.run(['xprop', '-id', self.window, '_NET_WM_STATE'])
         if '_NET_WM_STATE_MAXIMIZED' in state:
-            self.key('alt+F10')  # Openbox unmaximize; state is checked, never blindly toggled.
+            # Openbox has no key for this. Double-click the title bar, as a person would.
+            self.run(['xdotool', 'mousemove', '--window', self.window, str(self.geometry(self.window)[0] // 2), '-8',
+                      'click', '--repeat', '2', '--delay', '80', '1'])
             wait_for(lambda: '_NET_WM_STATE_MAXIMIZED' not in self.run(
                 ['xprop', '-id', self.window, '_NET_WM_STATE']), 10, 'Window remained maximized')
         before = self.geometry(self.window)
