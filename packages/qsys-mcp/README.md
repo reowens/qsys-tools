@@ -14,11 +14,12 @@ It's a pure wire-protocol client: **zero QSC code**, no SDK, no hardware require
 
 ## Highlights
 
-- **25 tools** covering connect, status, discovery, read, write (with ramps), snapshots, Mixer control, Loop Player playback, the full change-group lifecycle (add/poll/remove/clear/invalidate/destroy), and disconnect.
+- **27 tools** covering connect, status, health, discovery, watching, read, write (with ramps), snapshots, Mixer control, Loop Player playback, the full change-group lifecycle (add/poll/remove/clear/invalidate/destroy), and disconnect.
 - **No hardware needed** — develop entirely against Designer's Emulate-mode soft-core on `localhost`.
 - **Cross-platform** — `node:net` only; CI proves it on Linux + macOS × Node 22 & 24.
 - **Context-friendly** — list/get tools take `filter` / `names_only` / `type` so large designs don't flood the agent's context.
-- **Safe by default** — write tools are **refused** on a live Core (or when the engine status is unknown) unless the session was opened with `qsys_connect { allow_live_writes: true }`; permitted live writes still carry a ⚠ warning, every tool declares MCP read-only/destructive annotations, and a 30 s `NoOp` keepalive holds the socket open through QRC's 60 s idle close.
+- **Safe by default** — write tools are **refused** on a live Core (or when the engine status is unknown) unless the session was opened with `qsys_connect { allow_live_writes: true }`; permitted live writes still carry a ⚠ warning, the operator can lock writes for good with [`QSYS_WRITES`](#operator-settings), every tool declares MCP read-only/destructive annotations, and a 30 s `NoOp` keepalive holds the socket open through QRC's 60 s idle close.
+- **Writes are checked** — `qsys_set_control` and `qsys_set_component` report each control's value before and after, call out a value the Core clamped or ignored, and refuse a batch with an unknown control name before anything changes.
 - **Self-healing** — on a dropped socket (Core restart, leaving Emulate, a network blip) the client auto-reconnects and replays your change-group registrations, so polling resumes without re-calling `qsys_connect`. Opt out with `reconnect: false`.
 
 ## Quick start
@@ -65,6 +66,41 @@ From a local checkout instead, use `"command": "node"` with `"args": ["/absolute
 
 Always call `qsys_connect` first (host `127.0.0.1`, port `1710` for a local emulator) before any other tool.
 
+### Operator settings
+
+Set these in the `env` block of the client config. They are read once at startup, and the agent cannot change them.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `QSYS_HOST`, `QSYS_PORT` | `127.0.0.1`, `1710` | The target `qsys_connect` uses when the agent doesn't name one |
+| `QSYS_USER`, `QSYS_PASSWORD` | none | Login for that target. Set both. Keeps the password out of the conversation |
+| `QSYS_WRITES` | `live` | The most the server may write to: `off`, `emulator` or `live` |
+
+```json
+{
+  "mcpServers": {
+    "q-sys": {
+      "command": "npx",
+      "args": ["-y", "qsys-mcp"],
+      "env": {
+        "QSYS_HOST": "192.0.2.10",
+        "QSYS_USER": "agent",
+        "QSYS_PASSWORD": "...",
+        "QSYS_WRITES": "off"
+      }
+    }
+  }
+}
+```
+
+- **`QSYS_WRITES=off`** removes all 11 write tools, for emulators too.
+- **`QSYS_WRITES=emulator`** allows writes only to Designer in Emulate mode. `allow_live_writes` cannot override it.
+- **`QSYS_WRITES=live`** is the default. Writing to a real Core still needs `allow_live_writes: true`, but the agent sets that flag itself, so use one of the other two if you need a guarantee.
+- The configured login is sent only to the configured host and port. If the agent connects anywhere else, it is withheld.
+- An invalid value stops the server at startup, with the reason on stderr.
+
+`QSYS_WRITES` limits this server, not the Core. An agent with other network tools could still reach port 1710, so give the Core user it logs in with only the access it needs.
+
 ## What it can do
 
 Once connected, just ask in natural language — the agent picks the tools.
@@ -83,12 +119,28 @@ Or, if you've exposed that fader as a **Named Control** in Designer:
 qsys_set_control → { name: "MainGain", value: -20, ramp: 2 }
 ```
 
-To watch a control live (meters, button states), create a change group and poll it:
+To see whether something moves (a meter, a button state), watch it for a few seconds:
+
+```
+qsys_watch → { controls: [{ component: "Levels", name: "gain" }], seconds: 5 }
+// → changes: 7, first 0dB, last 0dB, min -40.0dB, max 0dB
+```
+
+It samples every 200 ms by default, so a shorter peak can be missed. To follow controls across several calls instead, create a change group and poll it. A Core allows four per connection:
 
 ```
 qsys_create_change_group → { id: "meters", controls: ["MainGain"] }
 qsys_poll_change_group    → { id: "meters" }   // returns only what changed since the last poll
 ```
+
+To look for trouble, ask for the health of the system:
+
+```
+qsys_health → {}
+// → the engine status, every component whose status is not OK (worst first), and how much it could see
+```
+
+`qsys_health` reads the status controls of components that QRC can reach, so it depends on [Script Access](#script-access--the-qrc-visibility-gate-). An empty problem list is not an all-clear. In Emulate mode it finds a crashed script, for example, even while the engine status says OK. Faults of real devices have not been tested, because that needs a physical Core.
 
 ## Tools
 
@@ -96,6 +148,7 @@ qsys_poll_change_group    → { id: "meters" }   // returns only what changed si
 |------|------------|---------|
 | `qsys_connect` | (socket) + `Logon`/`StatusGet` | Connect to a Core/emulator |
 | `qsys_status` | `StatusGet` | Engine status (platform, design, run state) |
+| `qsys_health` | `StatusGet` + `Component.GetControls` | Engine status and components that are not OK |
 | `qsys_list_components` | `Component.GetComponents` | List named components |
 | `qsys_get_component_controls` | `Component.GetControls` | A component's controls + values |
 | `qsys_get_control` | `Control.Get` | Get Named Control values |
@@ -111,6 +164,7 @@ qsys_poll_change_group    → { id: "meters" }   // returns only what changed si
 | `qsys_mixer_set_cue_input` | `Mixer.SetInputCue{Enable,Afl}` | Route/monitor inputs to cues |
 | `qsys_loop_player_start` | `LoopPlayer.Start` | Play/queue files on a Loop Player's outputs |
 | `qsys_loop_player_stop_cancel` | `LoopPlayer.Stop` / `LoopPlayer.Cancel` | Stop playback / cancel a queued job |
+| `qsys_watch` | `ChangeGroup.*` | Watch controls for a few seconds: first, last, min, max |
 | `qsys_create_change_group` | `ChangeGroup.AddControl` | Watch Named Controls for changes |
 | `qsys_change_group_add_component` | `ChangeGroup.AddComponentControl` | Watch a component's controls |
 | `qsys_poll_change_group` | `ChangeGroup.Poll` | Get changes since last poll |
@@ -172,7 +226,7 @@ pnpm run smoke:keepalive                # idle >60s, prove the socket survives Q
 
 ## Roadmap / out of scope
 
-- **WebSocket transport** via `@q-sys/qrwc` — a convenience adapter for real Cores. Raw QRC is the primary transport today; the lib is still beta.
+- **WebSocket transport** via `@q-sys/qrwc` — a convenience adapter for real Cores. Raw QRC is the primary transport today and, unlike QRWC, also works in Emulate mode.
 - **Real-Core validation** — every test so far runs against Designer's emulator; a physical Core run is the honest trigger to graduate to `1.0.0`.
 - **Design authoring** (reading/writing `.qsys` files) — out of scope: `.qsys` is a compressed .NET `BinaryFormatter` graph type-coupled to QSC's assemblies.
 

@@ -2,6 +2,10 @@ import { createRequire } from 'node:module';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { QrcClient, type EngineStatus, type QrcComponent, type QrcControl } from 'qsys-qrc';
+import { parseConfig, type ServerConfig } from './config.js';
+import { readHealth } from './health.js';
+import { verifiedWrite } from './verified-write.js';
+import { watchControls } from './watch.js';
 
 const { version: PKG_VERSION } = createRequire(import.meta.url)('../package.json') as { version: string };
 
@@ -15,6 +19,8 @@ function fail(message: string) {
 }
 
 const controlValue = z.union([z.number(), z.string(), z.boolean()]);
+const controlValueHint =
+  'New value (number, string, or boolean). Send text controls a string: the Core accepts a number for them but leaves the text unchanged.';
 
 // Mixer value can be a dB/seconds number (gain/delay) or a boolean (mute/solo/enable/afl).
 // zod can't bind the value *type* to the `op` field, so tools accept the union and enforce
@@ -65,7 +71,8 @@ function shapeControls(
   return { ...res, Controls: ctrls };
 }
 
-export function buildServer(): McpServer {
+/** Defaults ignore the environment, so an embedder or a test gets only what it passes in. */
+export function buildServer(config: ServerConfig = parseConfig({})): McpServer {
   const server = new McpServer({ name: 'qsys-mcp', version: PKG_VERSION });
 
   // Connection state is scoped to this server instance (NOT module-global):
@@ -102,6 +109,11 @@ export function buildServer(): McpServer {
     return client;
   }
 
+  const howToEnable =
+    config.writes === 'live'
+      ? 'Reconnect with qsys_connect { allow_live_writes: true } to enable live writes for this session.'
+      : 'This server is limited to emulators (QSYS_WRITES=emulator). Only its operator can change that.';
+
   /**
    * Fail-closed write gate, called BEFORE every mutation reaches the wire.
    * Writes are permitted only when the target is a known emulator, or the
@@ -109,19 +121,36 @@ export function buildServer(): McpServer {
    * status counts as live — never guess with real audio.
    */
   function assertWritePermitted(): void {
+    if (config.writes === 'off') {
+      throw new Error('Write refused: this server was started read-only (QSYS_WRITES=off). Only its operator can change that.');
+    }
     if (allowLiveWrites) return;
     if (!lastEngineStatus) {
       throw new Error(
-        'Write refused: engine status is unknown, so the target must be assumed to be a LIVE Q-SYS Core. ' +
-          'Reconnect with qsys_connect { allow_live_writes: true } to write anyway.',
+        `Write refused: engine status is unknown, so the target must be assumed to be a LIVE Q-SYS Core. ${howToEnable}`,
       );
     }
     if (lastEngineStatus.IsEmulator !== true) {
       throw new Error(
-        `Write refused: connected to a LIVE Q-SYS Core (design "${lastEngineStatus.DesignName}") — this would change real audio. ` +
-          'Reconnect with qsys_connect { allow_live_writes: true } to enable live writes for this session.',
+        `Write refused: connected to a LIVE Q-SYS Core (design "${lastEngineStatus.DesignName}") — this would change real audio. ${howToEnable}`,
       );
     }
+  }
+
+  /**
+   * The client to write with, once the Core on the other end has just confirmed
+   * that it may be written to. The gate alone is not enough: a dropped connection
+   * is re-dialled by the next request, and by then a live Core may answer at the
+   * address where an emulator was. StatusGet makes that reconnect happen here.
+   * Send the write right after awaiting this, with no other await in between.
+   */
+  async function writableClient(c: QrcClient = requireClient()): Promise<QrcClient> {
+    assertWritePermitted();
+    const status = await c.statusGet();
+    if (client !== c) throw new Error('Write refused: the connection was changed while this write was being prepared.');
+    lastEngineStatus = status;
+    assertWritePermitted();
+    return c;
   }
 
   /** Warn when a permitted write just changed a live Core rather than an emulator. */
@@ -132,6 +161,14 @@ export function buildServer(): McpServer {
     return null;
   }
 
+  // Every tool that changes the system registers through here, so a read-only
+  // server does not offer them at all. assertWritePermitted() still guards each call.
+  const registerWriteTool: typeof server.registerTool = (name, toolConfig, handler) => {
+    const tool = server.registerTool(name, toolConfig, handler);
+    if (config.writes === 'off') tool.remove();
+    return tool;
+  };
+
   server.registerTool(
     'qsys_connect',
     {
@@ -140,10 +177,10 @@ export function buildServer(): McpServer {
       description:
         'Connect to a Q-SYS Core or to Q-SYS Designer running in Emulate mode (press F6 in Designer), over the QRC protocol (TCP). For a local emulator use host "127.0.0.1" and port 1710. Must be called before any other tool.',
       inputSchema: {
-        host: z.string().default('127.0.0.1').describe('Core IP/hostname, or 127.0.0.1 for a local Designer emulator'),
-        port: z.number().int().default(1710).describe('QRC port (default 1710)'),
-        user: z.string().optional().describe('Username, if the design requires authentication'),
-        password: z.string().optional().describe('Password, if the design requires authentication'),
+        host: z.string().default(config.host).describe('Core IP/hostname, or 127.0.0.1 for a local Designer emulator'),
+        port: z.number().int().default(config.port).describe('QRC port'),
+        user: z.string().optional().describe('Username, if the Core requires a login. Leave out when the server is configured with QSYS_USER.'),
+        password: z.string().optional().describe('Password for `user`. Prefer QSYS_PASSWORD in the server configuration, which keeps it out of the conversation.'),
         reconnect: z
           .boolean()
           .default(true)
@@ -179,9 +216,18 @@ export function buildServer(): McpServer {
       c.on('reconnecting', (attempt: number) => console.error(`[qrc] connection dropped — reconnecting (attempt ${attempt})…`));
       c.on('reconnected', () => console.error('[qrc] reconnected; change-group registrations replayed'));
       c.on('reconnectFailed', () => console.error('[qrc] reconnect gave up; will retry on the next request'));
+      // Configured credentials go only to the configured target: a host chosen by
+      // the agent must never be able to collect them.
+      const isConfiguredTarget = host.trim().toLowerCase() === config.host.toLowerCase() && port === config.port;
+      const configured = !user && !password ? config.credentials : null;
+      const withheld =
+        configured && !isConfiguredTarget
+          ? `The configured login was not sent: it is only used for ${config.host}:${config.port}, written exactly that way.`
+          : undefined;
       try {
         await c.connect();
         if (user && password) await c.logon(user, password);
+        else if (configured && isConfiguredTarget) await c.logon(configured.user, configured.password);
         const status = await c.statusGet();
         if (gen !== connectGeneration) {
           // A newer qsys_connect ran while this one was in flight — yield to it.
@@ -190,15 +236,20 @@ export function buildServer(): McpServer {
         }
         client = c;
         lastEngineStatus = status;
-        allowLiveWrites = allow_live_writes;
-        const liveNote =
-          status.IsEmulator === false && !allow_live_writes
-            ? 'Target is a LIVE Core: write tools are DISABLED for this connection. Reconnect with allow_live_writes: true (with the user\'s explicit approval) to enable them.'
-            : undefined;
-        return ok({ connected: true, host, port, ...(liveNote ? { note: liveNote } : {}), status });
+        allowLiveWrites = allow_live_writes && config.writes === 'live';
+        const notes: string[] = [];
+        if (config.writes === 'off') {
+          notes.push('This server is read-only (QSYS_WRITES=off): it has no write tools.');
+        } else if (status.IsEmulator !== true && config.writes === 'emulator') {
+          notes.push('Target is a LIVE Core and this server may only write to emulators (QSYS_WRITES=emulator): write tools are DISABLED, and allow_live_writes cannot enable them.');
+        } else if (status.IsEmulator !== true && !allow_live_writes) {
+          notes.push('Target is a LIVE Core: write tools are DISABLED for this connection. Reconnect with allow_live_writes: true (with the user\'s explicit approval) to enable them.');
+        }
+        if (withheld) notes.push(withheld);
+        return ok({ connected: true, host, port, ...(notes.length ? { note: notes.join(' ') } : {}), status });
       } catch (e) {
         c.close();
-        return fail((e as Error).message);
+        return fail([(e as Error).message, withheld].filter(Boolean).join('. '));
       }
     },
   );
@@ -302,45 +353,52 @@ export function buildServer(): McpServer {
     },
   );
 
-  server.registerTool(
+  registerWriteTool(
     'qsys_set_control',
     {
       title: 'Set a control value',
       annotations: { readOnlyHint: false, destructiveHint: true },
       description:
-        'Set a Named Control value, optionally ramped over a number of seconds (Control.Set). This MUTATES the running/emulated system.',
+        'Set a Named Control value, optionally ramped over a number of seconds (Control.Set). This MUTATES the running/emulated system.' +
+        ' Returns each control\'s value before and after, with a note when it did not take the requested value. An unknown control name is refused before anything is written.',
       inputSchema: {
         name: z.string().describe('Named Control name'),
-        value: controlValue.describe('New value (number, string, or boolean)'),
+        value: controlValue.describe(controlValueHint),
         ramp: z.number().optional().describe('Ramp time in seconds (optional)'),
       },
     },
     async ({ name, value, ramp }) => {
       try {
+        const c = requireClient();
         assertWritePermitted();
-        const result = await requireClient().setControl(name, value, ramp);
+        const controls = await verifiedWrite(
+          [{ name, value, ramp }],
+          (names) => c.getControl(names),
+          async () => (await writableClient(c)).setControl(name, value, ramp),
+        );
         const warning = liveCoreWarning();
-        return ok(warning ? { warning, result } : result);
+        return ok({ ...(warning ? { warning } : {}), controls });
       } catch (e) {
         return fail((e as Error).message);
       }
     },
   );
 
-  server.registerTool(
+  registerWriteTool(
     'qsys_set_component',
     {
       title: 'Set component control values',
       annotations: { readOnlyHint: false, destructiveHint: true },
       description:
-        'Set one or more control values within a named component, each optionally ramped (Component.Set). This MUTATES the running/emulated system.',
+        'Set one or more control values within a named component, each optionally ramped (Component.Set). This MUTATES the running/emulated system.' +
+        ' Returns each control\'s value before and after, with a note when it did not take the requested value. An unknown control name is refused before anything is written.',
       inputSchema: {
         name: z.string().describe('Component name'),
         controls: z
           .array(
             z.object({
               name: z.string(),
-              value: controlValue,
+              value: controlValue.describe(controlValueHint),
               ramp: z.number().optional(),
             }),
           )
@@ -349,22 +407,27 @@ export function buildServer(): McpServer {
     },
     async ({ name, controls }) => {
       try {
+        const c = requireClient();
         assertWritePermitted();
         const mapped = controls.map((c) => ({
           Name: c.name,
           Value: c.value,
           ...(c.ramp != null ? { Ramp: c.ramp } : {}),
         }));
-        const result = await requireClient().setComponent(name, mapped);
+        const report = await verifiedWrite(
+          controls,
+          async (names) => (await c.getComponent(name, names)).Controls,
+          async () => (await writableClient(c)).setComponent(name, mapped),
+        );
         const warning = liveCoreWarning();
-        return ok(warning ? { warning, result } : result);
+        return ok({ ...(warning ? { warning } : {}), component: name, controls: report });
       } catch (e) {
         return fail((e as Error).message);
       }
     },
   );
 
-  server.registerTool(
+  registerWriteTool(
     'qsys_load_snapshot',
     {
       title: 'Recall a snapshot',
@@ -379,8 +442,8 @@ export function buildServer(): McpServer {
     },
     async ({ bank, number, ramp }) => {
       try {
-        assertWritePermitted();
-        const result = await requireClient().snapshotLoad(bank, number, ramp);
+        const c = await writableClient();
+        const result = await c.snapshotLoad(bank, number, ramp);
         const warning = liveCoreWarning();
         return ok(warning ? { warning, result } : result);
       } catch (e) {
@@ -389,7 +452,7 @@ export function buildServer(): McpServer {
     },
   );
 
-  server.registerTool(
+  registerWriteTool(
     'qsys_save_snapshot',
     {
       title: 'Save a snapshot',
@@ -403,8 +466,8 @@ export function buildServer(): McpServer {
     },
     async ({ bank, number }) => {
       try {
-        assertWritePermitted();
-        const result = await requireClient().snapshotSave(bank, number);
+        const c = await writableClient();
+        const result = await c.snapshotSave(bank, number);
         const warning = liveCoreWarning();
         return ok(warning ? { warning, result } : result);
       } catch (e) {
@@ -415,7 +478,7 @@ export function buildServer(): McpServer {
 
   // ---- Mixer control (Mixer.Set*; write-only — read mixer state back via qsys_get_component) ----
 
-  server.registerTool(
+  registerWriteTool(
     'qsys_mixer_set_crosspoint',
     {
       title: 'Set mixer crosspoint(s)',
@@ -436,8 +499,7 @@ export function buildServer(): McpServer {
     async ({ name, inputs, outputs, op, value, ramp }) => {
       try {
         guardMixerValue(op, value);
-        assertWritePermitted();
-        const c = requireClient();
+        const c = await writableClient();
         let result: unknown;
         switch (op) {
           case 'gain': result = await c.mixerSetCrossPointGain(name, inputs, outputs, value as number, ramp); break;
@@ -453,7 +515,7 @@ export function buildServer(): McpServer {
     },
   );
 
-  server.registerTool(
+  registerWriteTool(
     'qsys_mixer_set_input',
     {
       title: 'Set mixer input(s)',
@@ -473,8 +535,7 @@ export function buildServer(): McpServer {
     async ({ name, inputs, op, value, ramp }) => {
       try {
         guardMixerValue(op, value);
-        assertWritePermitted();
-        const c = requireClient();
+        const c = await writableClient();
         let result: unknown;
         switch (op) {
           case 'gain': result = await c.mixerSetInputGain(name, inputs, value as number, ramp); break;
@@ -489,7 +550,7 @@ export function buildServer(): McpServer {
     },
   );
 
-  server.registerTool(
+  registerWriteTool(
     'qsys_mixer_set_output',
     {
       title: 'Set mixer output(s)',
@@ -509,8 +570,7 @@ export function buildServer(): McpServer {
     async ({ name, outputs, op, value, ramp }) => {
       try {
         guardMixerValue(op, value);
-        assertWritePermitted();
-        const c = requireClient();
+        const c = await writableClient();
         let result: unknown;
         switch (op) {
           case 'gain': result = await c.mixerSetOutputGain(name, outputs, value as number, ramp); break;
@@ -524,7 +584,7 @@ export function buildServer(): McpServer {
     },
   );
 
-  server.registerTool(
+  registerWriteTool(
     'qsys_mixer_set_cue',
     {
       title: 'Set mixer cue(s)',
@@ -544,8 +604,7 @@ export function buildServer(): McpServer {
     async ({ name, cues, op, value, ramp }) => {
       try {
         guardMixerValue(op, value);
-        assertWritePermitted();
-        const c = requireClient();
+        const c = await writableClient();
         let result: unknown;
         switch (op) {
           case 'gain': result = await c.mixerSetCueGain(name, cues, value as number, ramp); break;
@@ -559,7 +618,7 @@ export function buildServer(): McpServer {
     },
   );
 
-  server.registerTool(
+  registerWriteTool(
     'qsys_mixer_set_cue_input',
     {
       title: 'Route/monitor input(s) to cue(s)',
@@ -579,8 +638,7 @@ export function buildServer(): McpServer {
     async ({ name, cues, inputs, op, value }) => {
       try {
         guardMixerValue(op, value);
-        assertWritePermitted();
-        const c = requireClient();
+        const c = await writableClient();
         let result: unknown;
         switch (op) {
           case 'enable': result = await c.mixerSetInputCueEnable(name, cues, inputs, value as boolean); break;
@@ -597,7 +655,7 @@ export function buildServer(): McpServer {
   // ---- Loop Player control (LoopPlayer.{Start,Stop,Cancel}; write-only — read per-output
   // state back via qsys_get_component). Outputs are integer lists, NOT Mixer String Syntax. ----
 
-  server.registerTool(
+  registerWriteTool(
     'qsys_loop_player_start',
     {
       title: 'Start Loop Player playback',
@@ -632,8 +690,8 @@ export function buildServer(): McpServer {
     },
     async ({ name, files, startTime, loop, seek, log, refId }) => {
       try {
-        assertWritePermitted();
-        const result = await requireClient().loopPlayerStart({ name, files, startTime, loop, seek, log, refId });
+        const c = await writableClient();
+        const result = await c.loopPlayerStart({ name, files, startTime, loop, seek, log, refId });
         const warning = liveCoreWarning();
         return ok(warning ? { warning, result } : result);
       } catch (e) {
@@ -642,7 +700,7 @@ export function buildServer(): McpServer {
     },
   );
 
-  server.registerTool(
+  registerWriteTool(
     'qsys_loop_player_stop_cancel',
     {
       title: 'Stop or cancel Loop Player playback',
@@ -660,8 +718,7 @@ export function buildServer(): McpServer {
     },
     async ({ name, op, outputs, log }) => {
       try {
-        assertWritePermitted();
-        const c = requireClient();
+        const c = await writableClient();
         const result = op === 'stop'
           ? await c.loopPlayerStop(name, outputs, log)
           : await c.loopPlayerCancel(name, outputs, log);
@@ -674,12 +731,68 @@ export function buildServer(): McpServer {
   );
 
   server.registerTool(
+    'qsys_health',
+    {
+      title: 'Check system health',
+      annotations: { readOnlyHint: true },
+      description:
+        'Report the engine status and every component whose status is not OK, worst first. Reads only. ' +
+        'It sees only components with Script Access set to External or All: report its coverage along with the result, and never present an empty problem list as "everything is fine".',
+      inputSchema: {
+        filter: z.string().optional().describe('Case-insensitive substring; only components whose name contains it are checked'),
+        type: z.string().optional().describe('Case-insensitive substring on component type'),
+      },
+    },
+    async ({ filter, type }) => {
+      try {
+        const has = (text: string | undefined, part: string | undefined) => !part || (text ?? '').toLowerCase().includes(part.toLowerCase());
+        return ok(await readHealth(requireClient(), (c) => has(c.Name, filter) && has(c.Type, type)));
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+    },
+  );
+
+  server.registerTool(
+    'qsys_watch',
+    {
+      title: 'Watch controls for a few seconds',
+      annotations: { readOnlyHint: true },
+      description:
+        'Watch meters or other controls for a set time, then return how often each changed and its first, last, lowest and highest value. ' +
+        'Use this for "is there signal?" or "does this move?"; use a change group only to follow controls across several calls. ' +
+        'It samples, so a peak shorter than the interval can be missed. In Emulate mode audio meters may not move, so a still meter there does not prove there is no signal. ' +
+        'Uses one of the four change groups a Core allows per connection, and frees it afterwards.',
+      inputSchema: {
+        controls: z
+          .array(
+            z.object({
+              component: z.string().optional().describe('Component name; leave out for a Named Control'),
+              name: z.string().describe('Control name within the component, or the Named Control name'),
+            }),
+          )
+          .min(1),
+        seconds: z.number().min(1).max(30).default(5).describe('How long to watch'),
+        interval_ms: z.number().int().min(100).max(5000).default(200).describe('Time between samples'),
+      },
+    },
+    async ({ controls, seconds, interval_ms }, { signal }) => {
+      try {
+        return ok(await watchControls(requireClient(), controls, { seconds, intervalMs: interval_ms, signal }));
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+    },
+  );
+
+  server.registerTool(
     'qsys_create_change_group',
     {
       title: 'Create or extend a change group',
       annotations: { readOnlyHint: false, destructiveHint: false },
       description:
-        'Create a change group (or add Named Controls to an existing one) so you can poll for changes (ChangeGroup.AddControl).',
+        'Create a change group (or add Named Controls to an existing one) so you can poll for changes (ChangeGroup.AddControl). ' +
+        'A Core allows four change groups per connection, so destroy the ones you are done with. To look at controls once for a few seconds, use qsys_watch.',
       inputSchema: {
         id: z.string().describe('Change group id (any string; reused on poll)'),
         controls: z.array(z.string()).min(1).describe('Named Control names to watch'),

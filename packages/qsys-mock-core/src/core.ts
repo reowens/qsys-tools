@@ -13,12 +13,10 @@
 import type { EngineStatus, QrcControl, ControlValue } from 'qsys-qrc';
 import {
   type Design, type ControlDef, type ComponentDef,
-  render, coerce, defaultValue, rangeOf,
+  render, coerce, defaultValue, rangeOf, WIRE_TYPE,
 } from './design.js';
 
 export interface CoreOptions {
-  /** Reject Control.Set / Component.Set / Get on controls the design doesn't declare. Default false. */
-  strict?: boolean;
   /** Value of EngineStatus.IsEmulator (drives the MCP "live Core" warning). Default true. */
   isEmulator?: boolean;
 }
@@ -40,9 +38,12 @@ interface ChangeGroup {
 
 const ERR_INVALID_PARAMS = -32602;
 const ERR_METHOD_NOT_FOUND = -32601;
+// QRC_Commands.htm "Error Code Reference"; messages as Designer 10.5.1 sends them.
+const ERR_CHANGE_GROUPS_EXHAUSTED = 5;
+const ERR_UNKNOWN_COMPONENT = 7;
+const ERR_UNKNOWN_CONTROL = 8;
 
 export class MockCore {
-  private readonly strict: boolean;
   private readonly status: EngineStatus;
 
   /** Named-control name → def, and current value. */
@@ -66,7 +67,6 @@ export class MockCore {
   private loopPlayerCall: { method: string; params: unknown } | null = null;
 
   constructor(private readonly design: Design, opts: CoreOptions = {}) {
-    this.strict = opts.strict ?? false;
     this.status = {
       Platform: design.design.platform,
       State: 'Active',
@@ -158,12 +158,12 @@ export class MockCore {
         const name = msg.params?.Name;
         const defs = this.compCtrlDef.get(name);
         const vals = this.compVal.get(name);
-        if (!defs || !vals) return error(ERR_INVALID_PARAMS, `Unknown component: ${name}`);
+        if (!defs || !vals) return error(ERR_UNKNOWN_COMPONENT, `Component '${name}' does not exist`);
         return reply({
           Name: name,
           Controls: [...defs.values()].map((d) => {
             const [min, max] = rangeOf(d);
-            return { ...render(d, vals.get(d.name)!), ValueMin: min, ValueMax: max };
+            return { ...render(d, vals.get(d.name)!), Type: WIRE_TYPE[d.type], ValueMin: min, ValueMax: max };
           }),
         });
       }
@@ -172,66 +172,65 @@ export class MockCore {
         const name = msg.params?.Name;
         const defs = this.compCtrlDef.get(name);
         const vals = this.compVal.get(name);
-        if (!defs || !vals) return error(ERR_INVALID_PARAMS, `Unknown component: ${name}`);
+        if (!defs || !vals) return error(ERR_UNKNOWN_COMPONENT, `Component '${name}' does not exist`);
         const requested: string[] = (msg.params?.Controls ?? []).map((c: any) => c.Name);
-        return reply({
-          Name: name,
-          Controls: requested.map((n) => {
-            const d = defs.get(n);
-            if (!d) return { Name: n, Value: 0, String: '0', Position: 0 };
-            return render(d, vals.get(n)!);
-          }),
-        });
+        const missing = requested.find((n) => !defs.has(n));
+        if (missing !== undefined) return error(ERR_UNKNOWN_CONTROL, `control '${missing}' does not exist`);
+        return reply({ Name: name, Controls: requested.map((n) => render(defs.get(n)!, vals.get(n)!)) });
       }
 
       case 'Component.Set': {
         const name = msg.params?.Name;
         const defs = this.compCtrlDef.get(name);
         const vals = this.compVal.get(name);
-        if (!defs || !vals) return error(ERR_INVALID_PARAMS, `Unknown component: ${name}`);
+        if (!defs || !vals) return error(ERR_UNKNOWN_COMPONENT, `Component '${name}' does not exist`);
+        // Unknown names don't fail the call: the rest is applied and they are listed.
+        const unknown: string[] = [];
         for (const c of msg.params?.Controls ?? []) {
           const d = defs.get(c.Name);
-          if (!d) {
-            if (this.strict) return error(ERR_INVALID_PARAMS, `Unknown control: ${name}.${c.Name}`);
-            continue;
-          }
-          vals.set(d.name, coerce(d, c.Value));
+          if (d) vals.set(d.name, coerce(d, c.Value));
+          else unknown.push(c.Name);
         }
-        return reply(null);
+        return reply(unknown.length ? { UnknownControls: unknown } : true);
       }
 
       case 'Control.Get': {
         const names: string[] = msg.params ?? [];
-        return reply(names.map((n) => {
-          const d = this.namedDef.get(n);
-          if (!d) return { Name: n, Value: 0, String: '0', Position: 0 };
-          return render(d, this.namedVal.get(n)!);
-        }));
+        const missing = names.find((n) => !this.namedDef.has(n));
+        if (missing !== undefined) return error(ERR_UNKNOWN_CONTROL, `control '${missing}' does not exist`);
+        return reply(names.map((n) => render(this.namedDef.get(n)!, this.namedVal.get(n)!)));
       }
 
       case 'Control.Set': {
         const name = msg.params?.Name;
         const d = this.namedDef.get(name);
-        if (!d) {
-          if (this.strict) return error(ERR_INVALID_PARAMS, `Unknown control: ${name}`);
-          return reply(null);
-        }
+        if (!d) return error(ERR_UNKNOWN_CONTROL, `control '${name}' does not exist`);
         this.namedVal.set(name, coerce(d, msg.params?.Value));
-        return reply(null);
+        return reply(true);
       }
 
       case 'ChangeGroup.AddControl': {
         const g = this.group(msg.params.Id);
-        for (const c of msg.params.Controls ?? []) g.controls.add(c);
-        return reply(null);
+        if (!g) return error(ERR_CHANGE_GROUPS_EXHAUSTED, 'Change groups exhausted');
+        const unknown: string[] = [];
+        for (const c of msg.params.Controls ?? []) {
+          if (this.namedDef.has(c)) g.controls.add(c);
+          else unknown.push(c);
+        }
+        return reply(unknown.length ? { UnknownControls: unknown } : true);
       }
       case 'ChangeGroup.AddComponentControl': {
-        const g = this.group(msg.params.Id);
         const component = msg.params.Component?.Name;
+        const defs = this.compCtrlDef.get(component);
+        if (!defs) return error(ERR_UNKNOWN_COMPONENT, `Component '${component}' does not exist`);
+        const g = this.group(msg.params.Id);
+        if (!g) return error(ERR_CHANGE_GROUPS_EXHAUSTED, 'Change groups exhausted');
+        const unknown: string[] = [];
         for (const c of msg.params.Component?.Controls ?? []) {
-          g.componentControls.push({ component, control: c.Name });
+          if (defs.has(c.Name)) g.componentControls.push({ component, control: c.Name });
+          else unknown.push(c.Name);
         }
-        return reply(null);
+        return reply(unknown.length ? { UnknownControls: unknown } : true);
       }
       case 'ChangeGroup.Remove': {
         const g = this.changeGroups.get(msg.params.Id);
@@ -315,9 +314,11 @@ export class MockCore {
 
   // ---- internals ----
 
-  private group(id: string): ChangeGroup {
+  /** Get or create a group; undefined past the limit of four (a real Core counts per connection, this mock overall). */
+  private group(id: string): ChangeGroup | undefined {
     let g = this.changeGroups.get(id);
     if (!g) {
+      if (this.changeGroups.size >= 4) return undefined;
       g = { controls: new Set(), componentControls: [], lastSent: new Map() };
       this.changeGroups.set(id, g);
     }
@@ -340,7 +341,8 @@ export class MockCore {
       const d = this.compCtrlDef.get(component)?.get(control);
       const v = this.compVal.get(component)?.get(control) ?? 0;
       if (g.lastSent.get(key) !== v) {
-        out.push(d ? render(d, v) : { Name: control, Value: v, String: String(v), Position: 0 });
+        const change = d ? render(d, v) : { Name: control, Value: v, String: String(v), Position: 0 };
+        out.push(Object.assign(change, { Component: component })); // sent for component controls only
         g.lastSent.set(key, v);
       }
     }

@@ -1,6 +1,6 @@
 /**
  * Test fixture backed by qsys-mock-core: startMockQrc is a thin wrapper over
- * startMockCore(TEST_DESIGN), the in-repo Q-SYS Core mock. Same wire format, same
+ * startMockCore(testDesign()), the in-repo Q-SYS Core mock. Same wire format, same
  * test hooks (dropConnections / swallowNext / resetState / snapshot spies) — the
  * mock handle was built to cover them.
  *
@@ -14,7 +14,7 @@ import { parseDesign, startMockCore, type MockCoreHandle } from 'qsys-mock-core'
 export type MockHandle = MockCoreHandle;
 
 /** The old mock's hardcoded fixture, now as a design literal (same names/values). */
-const TEST_DESIGN = {
+const testDesign = (extraComponents: unknown[]) => ({
   design: { name: 'MockDesign', code: 'mock', platform: 'MockEmulator' },
   namedControls: [
     { name: 'MainGain', type: 'gain', min: -100, max: 20, units: 'dB', value: -10 },
@@ -27,11 +27,15 @@ const TEST_DESIGN = {
     ] },
     { name: 'Mixer1', type: 'mixer', controls: [] },
     { name: 'Gain2', type: 'gain', controls: [] },
+    ...extraComponents,
   ],
-};
+});
 
-export function startMockQrc(port = 0, opts: { isEmulator?: boolean } = {}): Promise<MockHandle> {
-  return startMockCore(parseDesign(TEST_DESIGN), {
+export function startMockQrc(
+  port = 0,
+  opts: { isEmulator?: boolean; extraComponents?: unknown[] } = {},
+): Promise<MockHandle> {
+  return startMockCore(parseDesign(testDesign(opts.extraComponents ?? [])), {
     port,
     isEmulator: opts.isEmulator,
     tickMs: 25, // fast AutoPoll cadence so watch/reconnect tests settle quickly

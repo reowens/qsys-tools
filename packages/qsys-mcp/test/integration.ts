@@ -189,7 +189,7 @@ async function main(): Promise<void> {
   await assert.rejects(() => client.changeGroupPoll('cg2'), /Unknown change group/);
 
   // Error propagation: unknown component should reject as QrcError
-  await assert.rejects(() => client.getComponentControls('NoSuchComponent'), /Unknown component/);
+  await assert.rejects(() => client.getComponentControls('NoSuchComponent'), /does not exist/);
 
   client.close();
   await mock.close();

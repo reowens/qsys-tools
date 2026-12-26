@@ -4,7 +4,42 @@ All notable changes to qsys-mcp are documented here.
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and
 this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.7.0] - 2026-12-25
+
+### Added
+
+- **Operator settings** from the environment: `QSYS_HOST`, `QSYS_PORT`,
+  `QSYS_USER`, `QSYS_PASSWORD` and `QSYS_WRITES`. The login no longer has to pass
+  through the conversation, and is only ever sent to the configured host and port.
+  These are the variables the `qsys` CLI already uses, so one that is already
+  exported now changes the default target here too, and a `QSYS_USER` without
+  `QSYS_PASSWORD` (or the reverse) stops the server at startup.
+- **`QSYS_WRITES`** caps what the server may write to, and no tool argument can
+  loosen it: `off` removes the write tools, `emulator` rules out a real Core even
+  with `allow_live_writes: true`, and `live` (the default) behaves as before.
+- **`qsys_watch`** watches controls for 1 to 30 seconds and returns how often each
+  changed and its first, last, lowest and highest value. It frees its change group
+  afterwards, also when it fails or is cancelled.
+- **`qsys_health`** reports the engine status and every component whose status is not
+  OK, worst first, and how many components it could see. Tested against a script
+  fault in Emulate mode; faults of real devices need a physical Core and are not.
+
+### Changed
+
+- **`qsys_set_control` and `qsys_set_component` now report what happened**
+  (breaking for anything that parses the reply): each
+  control's value before and after, and a note when it was clamped, ignored or is
+  still ramping. The reply is now `{ controls: [...] }` instead of the Core's bare
+  acknowledgement.
+- `qsys_set_component` refuses the whole batch when a control name is unknown.
+  Before, the Core applied the rest and answered with a success that listed the
+  unknown names.
+
+### Fixed
+
+- A write that had to reconnect could reach a live Core that had replaced an
+  emulator at the same address, without `allow_live_writes`. Every write tool now
+  asks the Core for its status just before it writes, and refuses if it is live.
 
 ## [0.6.1] - 2026-10-29
 
