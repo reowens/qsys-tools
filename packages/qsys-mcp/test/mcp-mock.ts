@@ -90,6 +90,32 @@ async function main(): Promise<void> {
     'names_only returns control names as strings',
   );
 
+  // Writes report before/after, so the caller can see what happened and undo it
+  const report = json(await call('qsys_set_component', {
+    name: 'Gain1', controls: [{ name: 'gain', value: -12 }, { name: 'mute', value: true }],
+  }));
+  assert.deepEqual(report, {
+    component: 'Gain1',
+    controls: [
+      { name: 'gain', requested: -12, before: { Value: -6, String: '-6.0dB' }, after: { Value: -12, String: '-12.0dB' } },
+      { name: 'mute', requested: true, before: { Value: 0, String: 'false' }, after: { Value: 1, String: 'true' } },
+    ],
+  }, 'set_component reports before and after for each control');
+  // A clamped value is accepted by the Core without an error, so the tool has to say so
+  const clamped = json(await call('qsys_set_control', { name: 'MainGain', value: 999 })).controls[0];
+  assert.equal(clamped.after.Value, 20);
+  assert.match(clamped.note, /"20\.0dB", not the requested 999/, 'a clamped write is called out');
+  const ramped = json(await call('qsys_set_control', { name: 'MainGain', value: -10, ramp: 2 })).controls[0];
+  assert.match(ramped.note, /Ramping over 2 s/, 'a ramped write says the readback is not final');
+  // One unknown name stops the whole batch BEFORE anything is written
+  const typo: any = await client.callTool({
+    name: 'qsys_set_component',
+    arguments: { name: 'Gain1', controls: [{ name: 'gain', value: 0 }, { name: 'gian', value: 0 }] },
+  });
+  assert.ok(typo.isError && /Nothing was written.*'gian' does not exist/.test(text(typo)), 'unknown control is refused by name');
+  const untouched = json(await call('qsys_get_component', { name: 'Gain1', controls: ['gain'] }));
+  assert.equal(untouched.Controls[0].Value, -12, 'the valid control in a refused batch was not changed');
+
   // New change-group tools
   await call('qsys_change_group_add_component', { id: 'g', component: 'Gain1', controls: ['gain'] });
   const poll = json(await call('qsys_poll_change_group', { id: 'g' }));

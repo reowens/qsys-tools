@@ -15,7 +15,39 @@
       "version": "0.6.1",
       "transport": {
         "type": "stdio"
-      }
+      },
+      "environmentVariables": [
+        {
+          "name": "QSYS_HOST",
+          "description": "Default Core IP or hostname",
+          "default": "127.0.0.1"
+        },
+        {
+          "name": "QSYS_PORT",
+          "description": "Default QRC port",
+          "format": "number",
+          "default": "1710"
+        },
+        {
+          "name": "QSYS_USER",
+          "description": "Core username, if it requires a login (set with QSYS_PASSWORD)"
+        },
+        {
+          "name": "QSYS_PASSWORD",
+          "description": "Core password, sent only to QSYS_HOST",
+          "isSecret": true
+        },
+        {
+          "name": "QSYS_WRITES",
+          "description": "The most the server may write to: off, emulator or live",
+          "choices": [
+            "off",
+            "emulator",
+            "live"
+          ],
+          "default": "live"
+        }
+      ]
     }
   ]
 }
