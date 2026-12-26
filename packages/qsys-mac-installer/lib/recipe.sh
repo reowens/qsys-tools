@@ -774,8 +774,8 @@ emit_app() {
   <key>CFBundleName</key><string>$APP_NAME</string>
   <key>CFBundleDisplayName</key><string>$APP_NAME</string>
   <key>CFBundleIdentifier</key><string>com.byo.qsys-designer-wine</string>
-  <key>CFBundleShortVersionString</key><string>0.1.12</string>
-  <key>CFBundleVersion</key><string>0.1.12</string>
+  <key>CFBundleShortVersionString</key><string>0.1.13</string>
+  <key>CFBundleVersion</key><string>0.1.13</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleExecutable</key><string>launch</string>
   <key>CFBundleIconFile</key><string>QSYSDesigner</string>
