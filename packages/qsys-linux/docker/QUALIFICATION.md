@@ -44,6 +44,24 @@ records source mode `committed`, verification `verified` and published `false`. 
 the Linux host, native amd64, the basic profile passed 17 cases and skipped the 4
 full-profile cases. A published image needs its own build and basic run.
 
+## Full profile, 2026-12-25
+
+An image built from commit `bfc181d` (image ID
+`sha256:4c9a0a2511b4190c19816801cef09163fc12f0c0aa565a11d3a42d97d4f5b3ba`, not published)
+passed all 21 full-profile cases on the Linux host, native amd64, with Designer
+10.5.1 and with 10.5.2. No design was supplied.
+
+The profile builds its own content in an empty design with the mouse, keyboard
+and clipboard, saves it, and reopens it in a fresh process. In Emulate it checks
+over QRC that:
+
+- the typed and the pasted Lua match exactly, reading CRLF as LF, and run without errors
+- a value reaches the wired input, and does not reach the unwired input beside it
+- a click on the UCI button changes its control, and a click beside it does not
+
+Limits: 100% scale, one window size, short ASCII scripts, native amd64 only. Large or
+non-ASCII pastes and script output while stopped are not covered.
+
 ## Apple Silicon investigation, 2026-10-30
 
 The verified Windows x64 runtime ZIPs unblock installation under Docker Desktop's
@@ -86,7 +104,7 @@ credits installation only if its receipt matches the current run, selected
 installer and installed-prefix manifest. It does not skip installation. Earlier
 UI-only diagnostics remain incomplete historical evidence; their skips have not
 been relabeled. This is not Rosetta-free provisioning. The four full-profile
-Lua/UCI/schematic checks remain unimplemented.
+Lua/UCI/schematic checks did not exist then and have not been run in this mode.
 
 Without the helper, in-app Open reported access denied while inspecting process
 modules. A standalone self-memory-read probe succeeds under Rosetta and returns
@@ -166,6 +184,19 @@ its artifacts cannot be exported, the container and the run's volumes are
 retained too. They hold the only copy of the results, and also the installer and
 any design. The run fails, and its output gives the commands that copy the results
 out and remove what was kept.
+If the runner was killed or lost the Docker daemon, take the run ID from `runner.json`
+or the newest `journal/` snapshot. Stop that run's test container, copy `/artifacts`
+out of it, then remove what the run left:
+
+```sh
+run=io.qsys.docker-smoke.run=<run-id>
+docker rm --force --volumes $(docker ps --all --quiet --filter label=$run)
+docker volume rm $(docker volume ls --quiet --filter label=$run)
+```
+
+This was tested with a killed runner while Designer was open, and with a separate
+daemon that crashed or restarted under a small stand-in container.
+
 After a host crash or forced driver kill, inspect the lease container's ownership label
 and all containers from that run; remove the lease manually only after its cache
 users have stopped and been removed. Removing the cache volume alone does not
