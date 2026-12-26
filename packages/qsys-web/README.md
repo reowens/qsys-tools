@@ -1,8 +1,11 @@
 # qsys-web
 
-`qsys-web` opens Q-SYS Designer in a browser using a private Docker desktop. It
-requires Node.js 22.13 or later, a running local Docker daemon, and your own
-Q-SYS Designer ZIP or EXE installer.
+**Experimental.** `qsys-web` runs Q-SYS Designer in Docker on a computer you own and
+shows it in a browser tab. It is an independent project, not made or endorsed by QSC.
+
+You need Node.js 22.13 or later, a running local Docker daemon, and your own Q-SYS
+Designer ZIP or EXE installer. The image contains no QSC software; Designer is installed
+from your file, on your computer.
 
 The launcher and the viewer image are not published yet. Build the image
 yourself from the repository root, first the Designer test image and then the
@@ -35,5 +38,13 @@ Use `/work/designs` in Designer to keep designs across sessions. `stop`
 removes the viewer container and its session key. The workspace volume keeps
 Designer and your designs for the next `start`.
 
-Some dialogs, such as **File > Design Properties**, open with a black band
-along the right and bottom edges. It covers nothing in the dialog.
+## Limits
+
+- Tested on an x86-64 Linux host with Designer 10.5.1 and 10.5.2. The image is
+  `linux/amd64` only. Other hosts, including Macs, are untested.
+- One session at a time, for one person. The viewer accepts connections from its own
+  computer only, so do not put it on a network or the internet.
+- Designer runs inside Docker's network. It may not find a Core on your network.
+- Designer always opens maximized at 1200 × 800, and its window cannot be resized.
+- Some dialogs, such as **File > Design Properties**, open with a black band
+  along the right and bottom edges. It covers nothing in the dialog.
