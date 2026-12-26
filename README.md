@@ -20,7 +20,7 @@ code, no SDK, no hardware required for development.**
 |---|---|
 | [`qsys-cli`](packages/qsys) | CLI (command: `qsys`) — status, component inventory, get/set controls with ramps, live watch, snapshots, mixers, Loop Player |
 | [`qsys-qrc`](packages/qsys-qrc) | TypeScript QRC client — wire framing, change groups, keepalive, transparent auto-reconnect, typed protocol surface |
-| [`qsys-mcp`](packages/qsys-mcp) | [MCP](https://modelcontextprotocol.io) server (`io.github.reowens/qsys-mcp` in the MCP Registry) — 25 tools that let an AI agent inspect and drive a live Q-SYS system |
+| [`qsys-mcp`](packages/qsys-mcp) | [MCP](https://modelcontextprotocol.io) server (`io.github.reowens/qsys-mcp` in the MCP Registry) — 27 tools that let an AI agent inspect and drive a live Q-SYS system |
 | [`qsys-mac`](packages/qsys-mac) | npm bootstrapper (command: `qsys-mac`) — downloads/verifies the signed Q-SYS Mac Installer DMG and delegates to its helper |
 | [`qsys-mac-installer`](packages/qsys-mac-installer) | **Q-SYS Designer for macOS** — signed/notarized BYO-installer wrapper app + DMG source |
 | [`qsys-linux`](packages/qsys-linux) | **Q-SYS Designer for Ubuntu 26.04 x86-64** — per-user Wine/.NET 10 setup and desktop launcher (command: `qsys-linux`) |

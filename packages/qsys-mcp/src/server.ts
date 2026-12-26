@@ -3,7 +3,9 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { z } from 'zod';
 import { QrcClient, type EngineStatus, type QrcComponent, type QrcControl } from 'qsys-qrc';
 import { parseConfig, type ServerConfig } from './config.js';
+import { readHealth } from './health.js';
 import { verifiedWrite } from './verified-write.js';
+import { watchControls } from './watch.js';
 
 const { version: PKG_VERSION } = createRequire(import.meta.url)('../package.json') as { version: string };
 
@@ -729,12 +731,67 @@ export function buildServer(config: ServerConfig = parseConfig({})): McpServer {
   );
 
   server.registerTool(
+    'qsys_health',
+    {
+      title: 'Check system health',
+      annotations: { readOnlyHint: true },
+      description:
+        'Report the engine status and every component whose status is not OK, worst first. Reads only. ' +
+        'It sees only components with Script Access set to External or All: report its coverage along with the result, and never present an empty problem list as "everything is fine".',
+      inputSchema: {
+        filter: z.string().optional().describe('Case-insensitive substring; only components whose name contains it are checked'),
+        type: z.string().optional().describe('Case-insensitive substring on component type'),
+      },
+    },
+    async ({ filter, type }) => {
+      try {
+        const has = (text: string | undefined, part: string | undefined) => !part || (text ?? '').toLowerCase().includes(part.toLowerCase());
+        return ok(await readHealth(requireClient(), (c) => has(c.Name, filter) && has(c.Type, type)));
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+    },
+  );
+
+  server.registerTool(
+    'qsys_watch',
+    {
+      title: 'Watch controls for a few seconds',
+      annotations: { readOnlyHint: true },
+      description:
+        'Watch meters or other controls for a set time, then return how often each changed and its first, last, lowest and highest value. ' +
+        'Use this for "is there signal?" or "does this move?"; use a change group only to follow controls across several calls. ' +
+        'It samples, so a peak shorter than the interval can be missed. Uses one of the four change groups a Core allows per connection, and frees it afterwards.',
+      inputSchema: {
+        controls: z
+          .array(
+            z.object({
+              component: z.string().optional().describe('Component name; leave out for a Named Control'),
+              name: z.string().describe('Control name within the component, or the Named Control name'),
+            }),
+          )
+          .min(1),
+        seconds: z.number().min(1).max(30).default(5).describe('How long to watch'),
+        interval_ms: z.number().int().min(100).max(5000).default(200).describe('Time between samples'),
+      },
+    },
+    async ({ controls, seconds, interval_ms }, { signal }) => {
+      try {
+        return ok(await watchControls(requireClient(), controls, { seconds, intervalMs: interval_ms, signal }));
+      } catch (e) {
+        return fail((e as Error).message);
+      }
+    },
+  );
+
+  server.registerTool(
     'qsys_create_change_group',
     {
       title: 'Create or extend a change group',
       annotations: { readOnlyHint: false, destructiveHint: false },
       description:
-        'Create a change group (or add Named Controls to an existing one) so you can poll for changes (ChangeGroup.AddControl).',
+        'Create a change group (or add Named Controls to an existing one) so you can poll for changes (ChangeGroup.AddControl). ' +
+        'A Core allows four change groups per connection, so destroy the ones you are done with. To look at controls once for a few seconds, use qsys_watch.',
       inputSchema: {
         id: z.string().describe('Change group id (any string; reused on poll)'),
         controls: z.array(z.string()).min(1).describe('Named Control names to watch'),

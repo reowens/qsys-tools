@@ -28,6 +28,8 @@ const EXPECTED_TOOLS = [
   'qsys_mixer_set_cue_input',
   'qsys_loop_player_start',
   'qsys_loop_player_stop_cancel',
+  'qsys_health',
+  'qsys_watch',
   'qsys_create_change_group',
   'qsys_poll_change_group',
   'qsys_change_group_add_component',

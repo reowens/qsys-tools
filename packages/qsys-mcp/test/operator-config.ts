@@ -64,7 +64,7 @@ async function main(): Promise<void> {
 
   // writes=off: no write tools, on an emulator either
   const off = await open(env(configured.port, { QSYS_WRITES: 'off' }));
-  assert.equal(off.names.length, 14, 'read-only server offers the 14 non-writing tools');
+  assert.equal(off.names.length, 16, 'read-only server offers the 16 non-writing tools');
   assert.ok(!off.names.some((n) => /_set_|snapshot|loop_player/.test(n)), 'no write tool is offered');
   assert.match((await off.call('qsys_connect', { allow_live_writes: true })).text, /read-only/);
   const hidden = await off.call('qsys_set_control', { name: 'MainGain', value: 5 }).catch(() => ({ isError: true }));

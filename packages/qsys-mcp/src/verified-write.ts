@@ -6,7 +6,7 @@ export interface WriteRequest {
   ramp?: number;
 }
 
-interface Reading {
+export interface Reading {
   /** For a Text control, Component.Get sends 0 here and the text in String. */
   Value?: ControlValue;
   String?: string;
@@ -75,7 +75,7 @@ function find(controls: QrcControl[], name: string): QrcControl | undefined {
   return controls.find((c) => c.Name === name);
 }
 
-function reading(c: QrcControl): Reading {
+export function reading(c: QrcControl): Reading {
   return { ...(c.Value !== undefined ? { Value: c.Value } : {}), ...(c.String !== undefined ? { String: c.String } : {}) };
 }
 

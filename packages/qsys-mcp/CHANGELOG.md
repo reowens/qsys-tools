@@ -17,6 +17,12 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 - **`QSYS_WRITES`** caps what the server may write to, and no tool argument can
   loosen it: `off` removes the write tools, `emulator` rules out a real Core even
   with `allow_live_writes: true`, and `live` (the default) behaves as before.
+- **`qsys_watch`** watches controls for 1 to 30 seconds and returns how often each
+  changed and its first, last, lowest and highest value. It frees its change group
+  afterwards, also when it fails or is cancelled.
+- **`qsys_health`** reports the engine status and every component whose status is not
+  OK, worst first, and how many components it could see. Tested against a script
+  fault in Emulate mode; faults of real devices need a physical Core and are not.
 
 ### Changed
 
