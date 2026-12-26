@@ -71,6 +71,7 @@ test('packages are built from staged real sources, independently of runtime help
   const linux = execFileSync('tar', ['-tzf', path.join(context, 'qsys-linux.tgz')], { encoding: 'utf8' });
   const qrc = execFileSync('tar', ['-tzf', path.join(context, 'qsys-qrc.tgz')], { encoding: 'utf8' });
   assert.match(linux, /package\/lib\/support\/fonts\/selawk.ttf/);
+  assert.match(linux, /package\/lib\/support\/wine\/win32u.so.xz/);
   assert.match(linux, /package\/bin\/qsys-linux.mjs/);
   assert.match(qrc, /package\/dist\/index.js/);
   assert.doesNotMatch(linux + qrc, /docker\/|\.zip|\.qsys/);
@@ -132,6 +133,7 @@ if (args.includes('build')) {
   assert.ok(captured.args.includes('linux/amd64'));
   assert.equal(captured.labels['org.opencontainers.image.revision'], 'local');
   assert.match(captured.packages['qsys-linux'], /package\/lib\/support\/fonts\/selawk.ttf/);
+  assert.match(captured.packages['qsys-linux'], /package\/lib\/support\/wine\/win32u.so.xz/);
   assert.match(captured.packages['qsys-qrc'], /package\/dist\/index.js/);
   assert.doesNotMatch(captured.packages['qsys-linux'], /docker\/|\.zip|\.qsys/);
   await assert.rejects(buildImage({ development: true, docker: fake, receipt, image: 'qsys-fail:local' }), /simulated build failure/);

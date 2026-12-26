@@ -17,14 +17,18 @@ test('packed npm consumer has its recipe, helpers, and fonts without a sibling c
     assert.ok(names.includes('lib/support/assemble-msi.py'));
     assert.ok(names.includes('lib/support/fonts/LICENSE.txt'));
     assert.equal(names.filter(n => n.endsWith('.ttf')).length, 5);
-    assert.ok(names.every(n => !/\.(?:exe|dll|qsys|deb|pyc)$/.test(n)), 'package must not contain proprietary payloads, runtimes, or generated Python bytecode');
+    // The one changed Wine file goes out with its licence, notice, patch and build steps.
+    assert.deepEqual(names.filter(n => n.includes('/wine/')).map(n => path.basename(n)).sort(), [
+      '0108-win32u-honor-the-timeout-when-the-queue-stays-signaled-for-drive.patch',
+      'Dockerfile', 'LGPL-2.1.txt', 'README.md', 'build.sh', 'win32u.so.xz']);
+    assert.ok(names.every(n => !/\.(?:exe|dll|qsys|deb|pyc)$/.test(n)), 'package must not contain proprietary payloads, whole runtimes, or generated Python bytecode');
     const consumer = path.join(temporary, 'consumer with spaces');
     mkdirSync(consumer);
     execFileSync('npm', ['install', '--offline', '--ignore-scripts', '--no-audit', '--no-fund', path.join(temporary, packed.filename)], { cwd: consumer });
     const installed = path.join(consumer, 'node_modules/qsys-linux');
     const help = execFileSync(process.execPath, [path.join(installed, 'bin/qsys-linux.mjs'), '--help'], { cwd: consumer, encoding: 'utf8' });
     assert.match(help, /install,launch,scale,remove,status,doctor/);
-    execFileSync('python3', ['-c', 'import importlib.util,sys;from pathlib import Path;s=importlib.util.spec_from_file_location("recipe",sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);helpers,fonts=m.support_paths();assert (helpers/"assemble-msi.py").is_file();assert (fonts/"selawk.ttf").is_file()', path.join(installed, 'lib/qsys_linux.py')], { cwd: consumer });
+    execFileSync('python3', ['-c', 'import importlib.util,sys;from pathlib import Path;s=importlib.util.spec_from_file_location("recipe",sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m);helpers,fonts=m.support_paths();assert (helpers/"assemble-msi.py").is_file();assert (fonts/"selawk.ttf").is_file();assert m.wine_fix_path(helpers)==helpers/"wine"', path.join(installed, 'lib/qsys_linux.py')], { cwd: consumer });
   } finally {
     rmSync(temporary, { recursive: true, force: true });
   }
