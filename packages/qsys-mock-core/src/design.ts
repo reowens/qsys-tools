@@ -20,9 +20,10 @@ export type { ControlValue };
  *  - float    numeric, no unit formatting
  *  - integer  numeric, rounded
  *  - string   passthrough text (e.g. a script's `code`, a label)
+ *  - status   a component's Status control: a numeric code plus `text` as its String
  *  - meter    read-only numeric (static here — the fuller emulator animates it)
  */
-export type ControlType = 'gain' | 'mute' | 'trigger' | 'float' | 'integer' | 'string' | 'meter';
+export type ControlType = 'gain' | 'mute' | 'trigger' | 'float' | 'integer' | 'string' | 'status' | 'meter';
 
 export interface ControlDef {
   name: string;
@@ -32,6 +33,8 @@ export interface ControlDef {
   max?: number;
   /** Initial value. Omitted → min for numerics, false for boolean, '' for string. */
   value?: ControlValue;
+  /** String of a `status` control, e.g. "Fault - no signal". Omitted → "OK". */
+  text?: string;
   /** Display unit; 'dB' switches String formatting to "-6.0dB". */
   units?: string;
   /** Read-only controls a fuller emulator may animate (this mock leaves them static). */
@@ -71,6 +74,7 @@ export const DEFAULT_RANGE: Record<ControlType, [number, number]> = {
   float: [0, 1],
   integer: [0, 100],
   string: [0, 1],
+  status: [0, 5],
   meter: [-100, 20],
 };
 
@@ -127,16 +131,29 @@ export function render(def: ControlDef, value: ControlValue): QrcControl {
   const [min, max] = rangeOf(def);
   const position = max > min ? Math.min(1, Math.max(0, (n - min) / (max - min))) : 0;
   let str: string;
-  if (def.units === 'dB') str = `${n.toFixed(1)}dB`;
+  if (def.type === 'status') str = def.text ?? 'OK';
+  else if (def.units === 'dB') str = `${n.toFixed(1)}dB`;
   else if (def.type === 'integer') str = String(Math.round(n));
   else str = String(n);
   return { Name: def.name, Value: n, String: str, Position: position };
 }
 
+/** The `Type` Component.GetControls reports, as Designer 10.5.1 spells it. */
+export const WIRE_TYPE: Record<ControlType, string> = {
+  gain: 'Float',
+  mute: 'Boolean',
+  trigger: 'Trigger',
+  float: 'Float',
+  integer: 'Integer',
+  string: 'Text',
+  status: 'Status',
+  meter: 'Float',
+};
+
 // ---- validation ----
 
 const CONTROL_TYPES: ReadonlySet<string> = new Set<ControlType>([
-  'gain', 'mute', 'trigger', 'float', 'integer', 'string', 'meter',
+  'gain', 'mute', 'trigger', 'float', 'integer', 'string', 'status', 'meter',
 ]);
 
 export class DesignError extends Error {
@@ -206,6 +223,7 @@ function parseControls(raw: unknown, where: string): ControlDef[] {
     }
     if (c.value !== undefined) def.value = c.value as ControlValue;
     if (typeof c.units === 'string') def.units = c.units;
+    if (typeof c.text === 'string') def.text = c.text;
     if (c.live === 'meter' || c.live === 'signal') def.live = c.live;
     return def;
   });

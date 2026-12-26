@@ -14,7 +14,7 @@ It's a pure wire-protocol client: **zero QSC code**, no SDK, no hardware require
 
 ## Highlights
 
-- **25 tools** covering connect, status, discovery, read, write (with ramps), snapshots, Mixer control, Loop Player playback, the full change-group lifecycle (add/poll/remove/clear/invalidate/destroy), and disconnect.
+- **27 tools** covering connect, status, health, discovery, watching, read, write (with ramps), snapshots, Mixer control, Loop Player playback, the full change-group lifecycle (add/poll/remove/clear/invalidate/destroy), and disconnect.
 - **No hardware needed** — develop entirely against Designer's Emulate-mode soft-core on `localhost`.
 - **Cross-platform** — `node:net` only; CI proves it on Linux + macOS × Node 22 & 24.
 - **Context-friendly** — list/get tools take `filter` / `names_only` / `type` so large designs don't flood the agent's context.
@@ -119,12 +119,28 @@ Or, if you've exposed that fader as a **Named Control** in Designer:
 qsys_set_control → { name: "MainGain", value: -20, ramp: 2 }
 ```
 
-To watch a control live (meters, button states), create a change group and poll it:
+To see whether something moves (a meter, a button state), watch it for a few seconds:
+
+```
+qsys_watch → { controls: [{ component: "Levels", name: "gain" }], seconds: 5 }
+// → changes: 7, first 0dB, last 0dB, min -40.0dB, max 0dB
+```
+
+It samples every 200 ms by default, so a shorter peak can be missed. To follow controls across several calls instead, create a change group and poll it. A Core allows four per connection:
 
 ```
 qsys_create_change_group → { id: "meters", controls: ["MainGain"] }
 qsys_poll_change_group    → { id: "meters" }   // returns only what changed since the last poll
 ```
+
+To look for trouble, ask for the health of the system:
+
+```
+qsys_health → {}
+// → the engine status, every component whose status is not OK (worst first), and how much it could see
+```
+
+`qsys_health` reads the status controls of components that QRC can reach, so it depends on [Script Access](#script-access--the-qrc-visibility-gate-). An empty problem list is not an all-clear. In Emulate mode it finds a crashed script, for example, even while the engine status says OK. Faults of real devices have not been tested, because that needs a physical Core.
 
 ## Tools
 
@@ -132,6 +148,7 @@ qsys_poll_change_group    → { id: "meters" }   // returns only what changed si
 |------|------------|---------|
 | `qsys_connect` | (socket) + `Logon`/`StatusGet` | Connect to a Core/emulator |
 | `qsys_status` | `StatusGet` | Engine status (platform, design, run state) |
+| `qsys_health` | `StatusGet` + `Component.GetControls` | Engine status and components that are not OK |
 | `qsys_list_components` | `Component.GetComponents` | List named components |
 | `qsys_get_component_controls` | `Component.GetControls` | A component's controls + values |
 | `qsys_get_control` | `Control.Get` | Get Named Control values |
@@ -147,6 +164,7 @@ qsys_poll_change_group    → { id: "meters" }   // returns only what changed si
 | `qsys_mixer_set_cue_input` | `Mixer.SetInputCue{Enable,Afl}` | Route/monitor inputs to cues |
 | `qsys_loop_player_start` | `LoopPlayer.Start` | Play/queue files on a Loop Player's outputs |
 | `qsys_loop_player_stop_cancel` | `LoopPlayer.Stop` / `LoopPlayer.Cancel` | Stop playback / cancel a queued job |
+| `qsys_watch` | `ChangeGroup.*` | Watch controls for a few seconds: first, last, min, max |
 | `qsys_create_change_group` | `ChangeGroup.AddControl` | Watch Named Controls for changes |
 | `qsys_change_group_add_component` | `ChangeGroup.AddComponentControl` | Watch a component's controls |
 | `qsys_poll_change_group` | `ChangeGroup.Poll` | Get changes since last poll |
