@@ -7,7 +7,7 @@ SHA-256 checksum, mounts it, and delegates to the bundled `qsys-mac` helper.
 
 The current bootstrapper pins
 [`qsys-mac-installer 0.1.12`](https://github.com/reowens/qsys-tools/releases/tag/qsys-mac-installer-v0.1.12)
-with SHA-256 `dca4b0b224afc194ff8ea8658e11505b134ba2c03ff8c484925d9d2a98f64c52`.
+with SHA-256 `4aaa5351c374a8b8732800ecd99eefe7a82a74fd46b2911dfc7cb4b54f0c4d06`.
 
 You still provide your own Q-SYS Designer Windows installer from QSC.
 
@@ -30,7 +30,7 @@ provision, remove, or upload anything.
 ## Requirements
 
 - macOS on Apple Silicon.
-- Node.js 18.17 or newer.
+- Node.js 22.13 or newer.
 - Rosetta 2: `softwareupdate --install-rosetta --agree-to-license`.
 - Your own `Q-SYS Designer Installer X.exe`, downloaded from qsys.com.
 
@@ -69,8 +69,8 @@ For release testing, point the bootstrapper at a locally built DMG:
 npx qsys-mac --dmg packages/qsys-mac-installer/dist/qsys-mac-installer.dmg status
 ```
 
-Development DMGs with ARM64 Wine support also accept `install-experimental`
-and `launch-experimental`. The published DMG pinned above predates these commands.
+The DMG also accepts `install-experimental` and `launch-experimental`, which run Designer
+without Rosetta. They are experimental and were not tested in the 0.1.12 release.
 The experiment requires a separately downloaded, signed ARM64 MetalSharp Wine 9.0 app
 and uses a separate Wine prefix. See the installer README for the commands and
 the [upstream download](https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v9.0).

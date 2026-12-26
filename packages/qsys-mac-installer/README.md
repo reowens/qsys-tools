@@ -1,7 +1,5 @@
 # Q-SYS Designer on macOS — BYO-installer wrapper
 
-For workspace validation, use the Air and a disposable macOS prefix. Run Linux compatibility checks in a separate container.
-
 Run QSC's **Q-SYS Designer** (Windows-only) on Apple Silicon macOS, using a **free**
 Wine build. This repo is a **recipe** — it contains **zero QSC bytes**. You bring your
 own free Designer installer (a "BYO" download from qsys.com); the wrapper extracts it,
@@ -11,7 +9,7 @@ provisions a Wine prefix, and emits a `Q-SYS Designer.app`.
 > "Q-SYS Designer" are trademarks of QSC, LLC, used here only nominatively to name the
 > software you supply. This is an independent, community-built wrapper.
 
-> **Status: working signed/notarized wrapper.** Designer 10.4.0 launches and renders a fully
+> **Status: working signed/notarized wrapper.** Designer launches and renders a fully
 > usable design surface — WPF shell, the CefSharp/CEF subprocesses, *and* the Monaco
 > script editor — under free `wine-staging 11.10` on an M4 Pro / macOS 26. No paid
 > CrossOver, no VM. Source is public at
@@ -23,8 +21,8 @@ supplied Designer's metadata and retains .NET 8.0.33 for 10.4.x installers. It w
 from the signed DMG with the bundled `qsys-mac install` on an M4 Pro / macOS 27.2 and checked on
 screen: Designer started, designs opened from File > Open, closing the first of 2 open designs
 left the other open with its unsaved edit, and closing the last design left no Designer or
-Wine process. Interactive editor validation remains on the older Mac release and on the
-Linux 10.5.1 build.
+Wine process. Editing Lua in Designer 10.5.2, then saving and reopening the design, was checked
+with the 0.1.11 DMG.
 
 ---
 
@@ -416,7 +414,7 @@ Sustained editing, dialog shadows, and macOS 28 compatibility still need testing
 
 ### Try ARM64 Wine + FEX
 
-In builds with experimental support, extract the signed ARM64 `MetalSharp-Wine.app`
+The commands need DMG 0.1.12 or later. Extract the signed ARM64 `MetalSharp-Wine.app`
 from the 9.0 release above. Run these commands from a Mac desktop session.
 
 ```sh
@@ -428,8 +426,9 @@ The installer copies the signed app as supplied and provisions a separate prefix
 `~/Library/Application Support/Q-SYS Designer ARM64 Experimental`. The launch command
 runs one Designer session in the terminal. To switch back, quit that session and open the
 regular Q-SYS Designer app. The standard installer and launcher use Rosetta by default.
-The experiment uses the default .NET PGO settings. The latest published DMG predates these
-commands. To test a development DMG using the npm CLI, pass `--dmg /path/to/build.dmg`.
+The experiment uses the default .NET PGO settings. The 0.1.12 DMG includes
+these commands, but they were not tested in that release. To test a development DMG using the
+npm CLI, pass `--dmg /path/to/build.dmg`.
 The experiment loads a quit guard for the tested Designer 10.5.2 assembly. It handles
 the two known file-watcher exceptions during WPF shutdown and leaves normal watcher
 callbacks active. The guard runs in memory and leaves the Designer files on disk intact.

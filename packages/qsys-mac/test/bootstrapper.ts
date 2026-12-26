@@ -3,6 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import {
+  DEFAULT_RELEASE,
   cachePaths,
   ensureCachedDmg,
   hashFile,
@@ -173,6 +174,12 @@ async function main(): Promise<void> {
     assert.deepEqual(helperCalls, [['doctor'], ['install-experimental', installer, wine], ['launch-experimental', design]]);
     await rm(home, { recursive: true, force: true });
     ok('doctor and experimental commands delegate to bundled helper');
+  }
+
+  {
+    const readme = await readFile(new URL('../README.md', import.meta.url), 'utf8');
+    assert.ok(readme.includes(`\`${DEFAULT_RELEASE.sha256}\``) && readme.includes(DEFAULT_RELEASE.tag));
+    ok('README names the pinned DMG and its checksum');
   }
 
   console.log(`\n${pass} qsys-mac bootstrapper assertions passed.`);

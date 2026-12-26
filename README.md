@@ -8,7 +8,7 @@
 [![npm qsys-mcp](https://img.shields.io/npm/v/qsys-mcp.svg?label=qsys-mcp)](https://www.npmjs.com/package/qsys-mcp)
 [![npm qsys-mac](https://img.shields.io/npm/v/qsys-mac.svg?label=qsys-mac)](https://www.npmjs.com/package/qsys-mac)
 [![npm qsys-linux](https://img.shields.io/npm/v/qsys-linux.svg?label=qsys-linux)](https://www.npmjs.com/package/qsys-linux)
-[![node ≥18](https://img.shields.io/badge/node-%E2%89%A518-brightgreen.svg)](https://nodejs.org)
+[![node ≥22.13](https://img.shields.io/badge/node-%E2%89%A522.13-brightgreen.svg)](https://nodejs.org)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](#licensing)
 
 Every Q-SYS Core — and Q-SYS Designer in **Emulate mode** — serves QSC's published
@@ -18,13 +18,13 @@ code, no SDK, no hardware required for development.**
 
 | Package | What it is |
 |---|---|
-| [`qsys-cli`](packages/qsys) | CLI (command: `qsys`) — status, component inventory, get/set controls with ramps, live watch, snapshots |
+| [`qsys-cli`](packages/qsys) | CLI (command: `qsys`) — status, component inventory, get/set controls with ramps, live watch, snapshots, mixers, Loop Player |
 | [`qsys-qrc`](packages/qsys-qrc) | TypeScript QRC client — wire framing, change groups, keepalive, transparent auto-reconnect, typed protocol surface |
 | [`qsys-mcp`](packages/qsys-mcp) | [MCP](https://modelcontextprotocol.io) server (`io.github.reowens/qsys-mcp` in the MCP Registry) — 25 tools that let an AI agent inspect and drive a live Q-SYS system |
 | [`qsys-mac`](packages/qsys-mac) | npm bootstrapper (command: `qsys-mac`) — downloads/verifies the signed Q-SYS Mac Installer DMG and delegates to its helper |
 | [`qsys-mac-installer`](packages/qsys-mac-installer) | **Q-SYS Designer for macOS** — signed/notarized BYO-installer wrapper app + DMG source |
 | [`qsys-linux`](packages/qsys-linux) | **Q-SYS Designer for Ubuntu 26.04 x86-64** — per-user Wine/.NET 10 setup and desktop launcher (command: `qsys-linux`) |
-| [`qsys-web`](packages/qsys-web) | **Experimental, not published:** Q-SYS Designer in a browser tab, from a Docker container on your own Linux computer |
+| [`qsys-web`](packages/qsys-web) | **Experimental, not published:** Q-SYS Designer in a browser tab, from a Docker container on your own x86-64 Linux computer |
 
 ## Quick start — shell
 
@@ -129,7 +129,9 @@ For read-only support diagnostics, run:
 npx qsys-mac doctor
 ```
 
-Current macOS prerequisite: Rosetta 2. The signed DMG bundles Wine, .NET, `7z`,
+Once it is installed, you can double-click a `.qsys` file to open it in Designer.
+
+You need an Apple Silicon Mac with Rosetta 2. The signed DMG bundles Wine, .NET, `7z`,
 icon tooling, `msiinfo`, and native helper binaries; normal setup does not need
 Homebrew or host Python.
 
@@ -156,8 +158,9 @@ validated.
 
 ## Q-SYS Designer on Linux
 
-The initial Linux recipe runs Designer **10.5.1** on **Ubuntu 26.04 x86-64**
-through Wine Staging 11.20 and Windows .NET 10. Supply your own vendor ZIP/EXE:
+`qsys-linux` runs Designer **10.5.1** on **Ubuntu 26.04 x86-64** through Wine Staging
+11.20 and Windows .NET 10. Designer 10.5.2 has also passed our container tests, but has
+not been checked on a real desktop. Supply your own vendor ZIP/EXE:
 
 ```sh
 npx qsys-linux install "/path/to/Q-SYS_Designer_Installer_10.5.1.zip"
@@ -167,7 +170,7 @@ npx qsys-linux launch
 
 Installation needs an accessible X11/XWayland desktop and 12 GiB free during
 setup. It runs per-user without sudo and adds a **Q-SYS Designer** desktop
-launcher. See [requirements and validation](packages/qsys-linux/README.md).
+launcher. You can double-click a `.qsys` file, or drag one onto an open design. See [requirements and validation](packages/qsys-linux/README.md).
 
 The source checkout also has a vendor-free Docker test harness, described under
 [Container smoke tests](packages/qsys-linux/README.md#container-smoke-tests). You
@@ -198,7 +201,7 @@ pnpm test
 The e2e suites (QRC integration, the MCP-over-mock end-to-end, and the
 transparent-reconnect/AutoPoll-replay regression) run against
 [`qsys-mock-core`](packages/qsys-mock-core) — an in-repo, design-driven Q-SYS Core
-mock — so `pnpm test` exercises the full protocol with no hardware. Deeper
+mock — so `pnpm test` needs no hardware. The `qsys-linux` tests also need Python 3. Deeper
 conformance testing (validated-against-Designer rendering and ramps/meters) uses a
 separate, fuller emulator.
 
@@ -214,7 +217,7 @@ one:
 
 ```sh
 pnpm run qsys-mac -- status
-pnpm run qsys-mac -- install "/path/to/Q-SYS Designer Installer 10.4.0.exe"
+pnpm run qsys-mac -- install "/path/to/Q-SYS Designer Installer 10.5.1.exe"
 ```
 
 ## Licensing
@@ -227,7 +230,10 @@ redistributable third-party components such as Wine, .NET, p7zip, icoutils, `msi
 runtime libraries. Those components remain under their own licenses and notices; see
 [`packages/qsys-mac-installer/THIRD-PARTY-NOTICES.md`](packages/qsys-mac-installer/THIRD-PARTY-NOTICES.md).
 
-Each package carries its own LICENSE file.
+The `qsys-linux` npm package includes one changed file from Wine, licensed under LGPL-2.1-or-later.
+[Its notice](packages/qsys-linux/wine/README.md) says what was changed and where the source is.
+
+Each published package carries its own LICENSE file.
 
 ## Disclaimer
 

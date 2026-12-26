@@ -1,7 +1,8 @@
 # Q-SYS Designer on Linux
 
-An initial working **Ubuntu 26.04 x86-64** recipe for the Windows **Q-SYS
-Designer 10.5.1**, through **Wine Staging 11.20** and **Windows .NET 10.0.14**.
+Runs the Windows **Q-SYS Designer 10.5.1** on **Ubuntu 26.04 x86-64**, through
+**Wine Staging 11.20** and **Windows .NET 10.0.14**. Designer 10.5.2 has passed our
+container tests, but has not been checked on a real desktop.
 It installs per-user without sudo and supplies a `qsys-linux` command and a
 **Q-SYS Designer** desktop launcher.
 
@@ -84,7 +85,8 @@ The ZIP is opened selectively to obtain the Designer installer. Its InstallAware
 bootstrapper is not run: 7zip extracts the payload and the existing
 [MSI assembler](../qsys-mac-installer/lib/assemble-msi.py) reconstructs the full
 layout from MSI metadata. The existing Python font helper and OFL Selawik fonts
-are also reused. No custom Wine build, Wine Mono, or Rosetta is required.
+are also reused. Wine is WineHQ's own build apart from [one changed file](wine/README.md).
+Wine Mono is not required.
 
 ## Installed files and commands
 

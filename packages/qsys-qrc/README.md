@@ -7,8 +7,8 @@ Designer in Emulate mode) serves on port 1710.
 Handles the wire framing, request/response correlation, change groups,
 keepalive, and transparent auto-reconnect, and ships shared types for
 controls, components, and engine status. It is the core that the
-[`qsys`](https://www.npmjs.com/package/qsys) CLI and the
-[`q-sys-mcp`](https://www.npmjs.com/package/q-sys-mcp) server build on.
+[`qsys-cli`](https://www.npmjs.com/package/qsys-cli) CLI and the
+[`qsys-mcp`](https://www.npmjs.com/package/qsys-mcp) server build on.
 
 ## Install
 

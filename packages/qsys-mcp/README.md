@@ -3,14 +3,14 @@
 > Let an AI agent inspect and control a **Q-SYS** audio/video system over QSC's published **QRC** protocol — against a real Core or Q-SYS Designer's built-in emulator.
 
 [![npm](https://img.shields.io/npm/v/qsys-mcp.svg)](https://www.npmjs.com/package/qsys-mcp)
-[![node](https://img.shields.io/badge/node-%E2%89%A518-brightgreen.svg)](https://nodejs.org)
+[![node](https://img.shields.io/badge/node-%E2%89%A522.13-brightgreen.svg)](https://nodejs.org)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 MCP Registry name: **`io.github.reowens/qsys-mcp`**
 
 `qsys-mcp` is an [MCP](https://modelcontextprotocol.io) server. It speaks QSC's **QRC** external-control protocol (JSON-RPC 2.0 over TCP) — the same interface third-party control systems like Crestron and AMX use — and exposes it to an LLM agent as a set of tools. Point it at a physical Q-SYS Core *or* at Q-SYS Designer running in **Emulate mode** and the agent can read meters, flip mutes, ramp gains, and watch controls for changes.
 
-It's a pure wire-protocol client: **zero QSC code**, no SDK, no hardware required for development. That makes it a clean, sanctioned layer QSC ships on no platform — AI-native control — and it runs anywhere Node does.
+It's a pure wire-protocol client: **zero QSC code**, no SDK, no hardware required for development. It runs anywhere Node does.
 
 ## Highlights
 
@@ -146,7 +146,7 @@ Because **`None` is the default**, a component is *invisible to these tools unti
 
 ## Requirements
 
-- **Node.js ≥ 18.**
+- **Node.js ≥ 22.13.**
 - **A control target on port 1710:**
   - a real **Q-SYS Core** with a design loaded and in **Run** mode, or
   - **Q-SYS Designer in Emulate mode** — open a design and press **F6** (*Save to Design & Run*; **not** F5, which deploys to a physical Core). Connect to `127.0.0.1:1710`.
