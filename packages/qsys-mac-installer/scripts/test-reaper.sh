@@ -22,11 +22,20 @@ echo "$*" >>"$QSYS_FAKE_LOG"
 SH
 chmod +x "$BIN/wineserver"
 # macOS kills a copied system binary, so the stand-in Designer is built here.
-printf '#include <stdlib.h>\n#include <unistd.h>\nint main(int c, char **v) { sleep(atoi(v[c - 1])); }\n' | cc -x c - -o "$BIN/fake-wine"
+cc -x c - -o "$BIN/fake-wine" <<'C'
+#include <signal.h>
+#include <stdlib.h>
+#include <unistd.h>
+int main(int c, char **v) { if (getenv("IGNORE_TERM")) signal(SIGTERM, SIG_IGN); sleep(atoi(v[c - 1])); }
+C
 cp "$BIN/fake-wine" "$TMP/elsewhere"
 
 LAUNCHER="$TMP/launcher"
 swiftc -O "$ROOT/app/Sources/Shared/"*.swift "$ROOT/app/Sources/Launcher/main.swift" -o "$LAUNCHER"
+
+# Wine's processes carry their prefix in the environment.
+mkdir -p "$DATA/prefix" "$TMP/other-prefix"
+export WINEPREFIX="$DATA/prefix"
 
 # Start a sleeping process with a chosen executable and command line.
 fake() { (exec -a "$2" "$1" "$3") & LAST=$!; }
@@ -68,7 +77,35 @@ sleep 1
 kill -9 "$watched"; wait "$watched" 2>/dev/null || true
 wait_exit "$REAPER" "a helper process held the reaper up"
 [ "$(stops)" = 1 ] || tdie "expected 1 Wine stop after the crash, got $(stops)"
-kill "$helper"; wait "$helper" 2>/dev/null || true
+wait_exit "$helper" "the crashed Designer's helper was left running"
+
+# What a crash can leave: processes of this installation, and others that must not be touched.
+start_left_over() {
+  # Wine's own processes show a Windows path, so only the program ties them to this installation.
+  fake "$BIN/fake-wine" "$HELPER" 30; left=("$LAST")
+  fake "$BIN/fake-wine" 'C:\windows\system32\services.exe' 30; left+=("$LAST")
+  IGNORE_TERM=1 fake "$BIN/fake-wine" 'C:\windows\system32\winedevice.exe' 30; left+=("$LAST")
+  fake "$TMP/elsewhere" "$HELPER" 30; others=("$LAST")
+  WINEPREFIX="$TMP/other-prefix" fake "$BIN/fake-wine" 'C:\windows\system32\services.exe' 30; others+=("$LAST")
+  (unset WINEPREFIX; exec -a "$HELPER" "$BIN/fake-wine" 30) & others+=("$!")   # Wine's default prefix
+  (exec -a "$BIN/wineserver" "$TMP/elsewhere" 30) & others+=("$!")   # only names this installation
+  sleep 1   # until each is running its own program
+}
+check_left_over() {
+  for pid in "${left[@]}"; do wait_exit "$pid" "$1 left a Wine process of this installation running"; done
+  for pid in "${others[@]}"; do kill -0 "$pid" 2>/dev/null || tdie "$1 stopped a process outside this installation"; done
+  kill "${others[@]}"; wait "${others[@]}" 2>/dev/null || true
+}
+
+tsay "processes left by a crash are stopped, and only this installation's"
+reset
+start_left_over
+sleep 30 & watched=$!
+reap "$watched"
+sleep 1
+kill -9 "$watched"; wait "$watched" 2>/dev/null || true
+wait_exit "$REAPER" "reaper did not finish after the crash"
+check_left_over "the reaper"
 
 tsay "a Designer from another install does not hold Wine up"
 reset
@@ -114,5 +151,30 @@ kill -0 "$REAPER" 2>/dev/null || tdie "reaper left while the new Designer was ru
 kill "$late"; wait "$late" 2>/dev/null || true
 wait_exit "$REAPER" "reaper did not finish after the late Designer closed"
 [ "$(stops)" = 1 ] || tdie "expected 1 Wine stop, got $(stops)"
+
+tsay "qsys-mac remove stops the same processes"
+start_left_over
+# Only the functions that stop Wine: the whole command would also remove an installed app.
+(set +e; DATA_DIR="$DATA"; eval "$(sed -n '/^ws_bin()/p;/^wine_pids()/,/^}/p;/^stop_wine()/,/^}/p' "$ROOT/qsys-mac")"; stop_wine) || true
+check_left_over "qsys-mac remove"
+
+tsay "the installer's Remove stops them and deletes the data folder"
+# Built without /Applications, and refusing to run if any path is outside this test's folder.
+mkdir "$TMP/remove"
+sed 's|"/Applications/\\(Emitter.appName)", ||' "$ROOT/app/Sources/Installer/Remove.swift" >"$TMP/remove/Remove.swift"
+! grep -v '^ *//' "$TMP/remove/Remove.swift" | grep -q '"/Applications' || tdie "cannot isolate Remove.swift: it still names /Applications"
+cat >"$TMP/remove/main.swift" <<'SWIFT'
+import Foundation
+enum Emitter { static let appName = "Q-SYS Designer.app"; static let lsregister = "/usr/bin/true" }
+let folder = CommandLine.arguments[1]
+precondition((Uninstaller.appLocations + [DataDir.root]).allSatisfy { $0.hasPrefix(folder + "/") })
+let summary = Uninstaller.remove()
+precondition(summary.failures.isEmpty && summary.removed == [DataDir.root], "\(summary)")
+SWIFT
+swiftc "$ROOT/app/Sources/Shared/"*.swift "$TMP/remove/"*.swift -o "$TMP/remove/remove"
+start_left_over
+"$TMP/remove/remove" "$TMP" || tdie "Remove failed"
+check_left_over "Remove"
+[ ! -e "$DATA" ] || tdie "Remove left the data folder"
 
 tsay "all reaper checks passed"

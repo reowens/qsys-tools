@@ -123,14 +123,31 @@ emit() {
   return 0
 }
 
+# Every process running this install's Wine on this prefix, as wineProcesses in DataDir.swift. Most
+# show only a Windows path in their command line, so match the program file and WINEPREFIX.
+wine_pids() {
+  local pid app
+  app="$(cd "$DATA_DIR/Wine Staging.app" 2>/dev/null && pwd -P)" || return 0
+  /usr/sbin/lsof -a -u "$(id -u)" -d txt -Fpn 2>/dev/null \
+    | WINE_APP="$app" awk '/^p/ { pid = substr($0, 2) } /^n/ && index($0, "n" ENVIRON["WINE_APP"] "/") == 1 { print pid }' \
+    | sort -u | while IFS= read -r pid; do
+      case "$(/bin/ps eww -o command= -p "$pid" 2>/dev/null) " in *" WINEPREFIX=$DATA_DIR/prefix "*) printf '%s\n' "$pid" ;; esac
+    done
+}
+
+# Graceful server shutdown, then TERM → grace → KILL for whatever outlived it (== DataDir.teardownWine).
+stop_wine() {
+  [ -x "$(ws_bin)" ] && WINEPREFIX="$DATA_DIR/prefix" "$(ws_bin)" -k >/dev/null 2>&1
+  wine_pids | xargs kill 2>/dev/null
+  sleep 0.5
+  wine_pids | xargs kill -9 2>/dev/null
+}
+
 cmd_remove() {
   if ! installed_app >/dev/null 2>&1 && [ ! -d "$DATA_DIR" ]; then say "nothing installed."; return 0; fi
   # Stop Designer/Wine bound to our prefix BEFORE unlinking, else wineserver orphans off the
-  # deleted tree (matches Uninstaller.remove): graceful server shutdown, then TERM → grace → KILL.
-  [ -x "$(ws_bin)" ] && WINEPREFIX="$DATA_DIR/prefix" "$(ws_bin)" -k >/dev/null 2>&1
-  if [ -d "$(wine_bin_dir)" ]; then
-    pkill -f "$(wine_bin_dir)" 2>/dev/null; sleep 0.5; pkill -9 -f "$(wine_bin_dir)" 2>/dev/null
-  fi
+  # deleted tree (matches Uninstaller.remove).
+  stop_wine
   local p any=0
   for p in "$DATA_DIR" "/Applications/$APP_NAME" "$HOME/Applications/$APP_NAME"; do
     if [ -e "$p" ]; then

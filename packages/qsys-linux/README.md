@@ -50,7 +50,8 @@ npx qsys-linux@latest install "/path/to/Q-SYS_Designer_Installer_10.5.1.zip"
 
 The menu entry and `~/.local/bin/qsys-linux` run the copy of qsys-linux that
 `install` placed in the installation, so they keep the old version until you
-do this. `npx qsys-linux@latest launch` uses the new version at once. Running
+do this. `npx qsys-linux@latest launch` runs the new launcher at once, but changes to
+Wine or Designer still need `install`. Running
 `install` again keeps your Windows files, settings and UI scale. Close every
 open design first; `install` refuses while Designer is running.
 
@@ -58,10 +59,15 @@ You can also open **Q-SYS Designer** from your desktop's application menu.
 Double-clicking a `.qsys` file opens it in Designer. If another application
 already handles `.qsys` files, or you choose one, that choice is kept.
 
-**Do not drag a `.qsys` file from another application onto an open design.** In our
-tests Designer froze once its schematic page had been clicked, and it had to be
-closed by force, which loses unsaved work. Double-click the file or use File > Open.
-Dragging inside Designer works.
+You can also drag a `.qsys` file from your file manager onto an open design; it opens in a new
+window. Before 0.1.6 this could freeze Designer, which loses unsaved work, whether or not you had
+clicked in it. **If you installed an earlier version, run `install` again to get the fix.**
+`qsys-linux doctor` says whether you have it. We tested it on X11, not in a GNOME desktop
+session or on Wayland. If you drop several files at once, only the first one opens.
+
+Now and then Designer's window closes but its process stays, and `launch` keeps waiting. Your
+design is already saved or discarded by then. Kill the leftover `Q-Sys Designer.exe` in
+System Monitor.
 
 The recipe downloads checksum-pinned Wine and x64 .NET runtime ZIPs. Wine's pin was
 verified against WineHQ's signed Ubuntu package index; the runtime SHA-512
@@ -315,4 +321,6 @@ packages enter the build context; vendor payloads, designs and test artifacts
 must stay outside it. Pull the receipt's digest explicitly on another host,
 then select it with `--image <repository>@sha256:<digest>` when running smoke.
 
-The Linux recipe is MIT licensed under the monorepo's [LICENSE](../../LICENSE).
+The Linux recipe is MIT licensed under the monorepo's [LICENSE](../../LICENSE). The package also carries one
+changed file from Wine, licensed under LGPL-2.1-or-later. [Its notice](wine/README.md) says what was changed
+and where the source is.

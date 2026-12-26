@@ -23,6 +23,9 @@ const sourceFiles = [
   'packages/qsys-qrc/package.json', 'packages/qsys-qrc/README.md', 'packages/qsys-qrc/CHANGELOG.md',
   'packages/qsys-qrc/LICENSE', 'packages/qsys-qrc/tsconfig.build.json',
   'packages/qsys-mac-installer/lib/assemble-msi.py', 'packages/qsys-mac-installer/lib/rename-font-family.py',
+  'packages/qsys-mac-installer/licenses/LGPL-2.1.txt',
+  ...['README.md', 'Dockerfile', 'build.sh', 'win32u.so.xz',
+    '0108-win32u-honor-the-timeout-when-the-queue-stays-signaled-for-drive.patch'].map(name => `packages/qsys-linux/wine/${name}`),
 ];
 const sourceAllowed = name => sourceFiles.includes(name)
   || /^packages\/qsys-qrc\/src\/[\w./-]+\.ts$/.test(name)
@@ -130,9 +133,10 @@ export async function packPackages(source, context) {
   for (const name of ['qsys-linux', 'qsys-qrc']) {
     const directory = path.join(source, 'packages', name);
     const { stdout } = await command('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', context], { cwd: directory });
-    const [packed] = JSON.parse(stdout);
+    // npm 11 prints an array, npm 12 an object keyed by package name.
+    const [packed] = Object.values(JSON.parse(stdout));
     const required = name === 'qsys-linux'
-      ? ['bin/qsys-linux.mjs', 'lib/qsys_linux.py', 'lib/support/assemble-msi.py', 'lib/support/fonts/LICENSE.txt']
+      ? ['bin/qsys-linux.mjs', 'lib/qsys_linux.py', 'lib/support/assemble-msi.py', 'lib/support/fonts/LICENSE.txt', 'lib/support/wine/win32u.so.xz']
       : ['dist/index.js', 'dist/qrc.js', 'dist/index.d.ts'];
     for (const file of required) if (!packed.files.some(entry => entry.path === file)) throw new Error(`${name} package missing ${file}`);
     await rename(path.join(context, packed.filename), path.join(context, `${name}.tgz`));
