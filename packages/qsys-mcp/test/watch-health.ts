@@ -4,6 +4,7 @@ import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { startMockQrc } from './mock-qrc.js';
 import { buildServer } from '../src/server.js';
+import { readHealth } from '../src/health.js';
 import { watchControls } from '../src/watch.js';
 
 const status = (name: string, value: number, text: string) => ({
@@ -93,10 +94,39 @@ async function main(): Promise<void> {
   const one = (await call('qsys_health', { filter: 'fault', type: 'AMP' })).json();
   assert.equal(one.coverage.components_read, 1, 'filters narrow the check');
 
+  // The Core goes away mid-watch for longer than the client keeps retrying. When it
+  // is back, the client replays its change groups: the watch's must not be among them.
+  const gone = await startMockQrc();
+  const flaky = new QrcClient({ host: '127.0.0.1', port: gone.port, reconnectInitialMs: 10, reconnectMaxMs: 10, reconnectMaxAttempts: 2 });
+  flaky.on('error', () => {});
+  await flaky.connect();
+  const cut = watchControls(flaky, [{ name: 'MainGain' }], { seconds: 5, intervalMs: 100 });
+  setTimeout(() => void gone.close(), 150);
+  await assert.rejects(cut);
+  const back = await startMockQrc(gone.port);
+  await flaky.statusGet(); // any request reconnects
+  for (const id of ['a', 'b', 'c', 'd']) await flaky.changeGroupAddControl(id, ['MainGain']);
+  await back.close();
+
+  // The connection dies during a health check: an error, not a report full of gaps
+  const dying = await startMockQrc();
+  const doomed = new QrcClient({ host: '127.0.0.1', port: dying.port, reconnectInitialMs: 10, reconnectMaxMs: 10, reconnectMaxAttempts: 2 });
+  doomed.on('error', () => {});
+  await doomed.connect();
+  const getComponents = doomed.getComponents.bind(doomed);
+  doomed.getComponents = async () => {
+    const list = await getComponents();
+    await dying.close();
+    return list;
+  };
+  await assert.rejects(readHealth(doomed));
+  flaky.close();
+  doomed.close();
+
   driver.close();
   await client.close();
   await Promise.all([mock.close(), sick.close()]);
-  console.log('PASS: watch + health (min/max, group cleanup, cancel, severity order, coverage)');
+  console.log('PASS: watch + health (min/max, group cleanup, cancel, lost connection, severity order, coverage)');
 }
 
 main().catch((e) => {

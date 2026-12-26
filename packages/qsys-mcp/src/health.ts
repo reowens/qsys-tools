@@ -43,6 +43,8 @@ export async function readHealth(client: QrcClient, wanted: (c: QrcComponent) =>
         try {
           controls = (await client.getComponentControls(component.Name)).Controls;
         } catch (e) {
+          // One component's error is part of the report. A lost connection is not.
+          if (!client.isConnected()) throw e;
           notRead.push({ component: component.Name, error: (e as Error).message });
           return;
         }

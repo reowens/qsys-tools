@@ -74,8 +74,11 @@ export async function watchControls(
       await poll();
     }
   } finally {
-    // If this fails the connection is gone, and the Core drops its groups with it.
-    await client.changeGroupDestroy(id).catch(() => {});
+    // If this fails the connection is gone, and the Core's copy with it. But the client
+    // replays its groups when it reconnects, so destroy it again then.
+    await client.changeGroupDestroy(id).catch(() => {
+      client.once('reconnected', () => void client.changeGroupDestroy(id).catch(() => {}));
+    });
   }
   return { polls, controls: [...tracks.values()].map(summarize) };
 }

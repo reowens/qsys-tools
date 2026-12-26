@@ -761,7 +761,8 @@ export function buildServer(config: ServerConfig = parseConfig({})): McpServer {
       description:
         'Watch meters or other controls for a set time, then return how often each changed and its first, last, lowest and highest value. ' +
         'Use this for "is there signal?" or "does this move?"; use a change group only to follow controls across several calls. ' +
-        'It samples, so a peak shorter than the interval can be missed. Uses one of the four change groups a Core allows per connection, and frees it afterwards.',
+        'It samples, so a peak shorter than the interval can be missed. In Emulate mode audio meters may not move, so a still meter there does not prove there is no signal. ' +
+        'Uses one of the four change groups a Core allows per connection, and frees it afterwards.',
       inputSchema: {
         controls: z
           .array(
