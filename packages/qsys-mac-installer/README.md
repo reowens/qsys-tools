@@ -16,8 +16,8 @@ provisions a Wine prefix, and emits a `Q-SYS Designer.app`.
 > [`reowens/qsys-tools`](https://github.com/reowens/qsys-tools) (`packages/qsys-mac-installer`),
 > licensed **MIT** (see [Legal & release](#legal--release)).
 
-The **0.1.12 DMG** supports **Designer 10.5.1 / .NET 10.0.14**. It selects the runtime from the
-supplied Designer's metadata and retains .NET 8.0.33 for 10.4.x installers. It was installed
+The **0.1.13 DMG** supports **Designer 10.5.1 / .NET 10.0.14**. It selects the runtime from the
+supplied Designer's metadata and retains .NET 8.0.33 for 10.4.x installers. An earlier release was installed
 from the signed DMG with the bundled `qsys-mac install` on an M4 Pro / macOS 27.2 and checked on
 screen: Designer started, designs opened from File > Open, closing the first of 2 open designs
 left the other open with its unsaved edit, and closing the last design left no Designer or
@@ -56,7 +56,7 @@ you are done. The installed Designer app and its Application Support data remain
 installer app.
 
 Direct signed-DMG path: download
-[`qsys-mac-installer.dmg`](https://github.com/reowens/qsys-tools/releases/tag/qsys-mac-installer-v0.1.12),
+[`qsys-mac-installer.dmg`](https://github.com/reowens/qsys-tools/releases/tag/qsys-mac-installer-v0.1.13),
 open `Q-SYS Mac Installer.app`, and drop your Q-SYS Designer installer into the window for a fresh
 install or explicit reinstall.
 
@@ -426,8 +426,8 @@ The installer copies the signed app as supplied and provisions a separate prefix
 `~/Library/Application Support/Q-SYS Designer ARM64 Experimental`. The launch command
 runs one Designer session in the terminal. To switch back, quit that session and open the
 regular Q-SYS Designer app. The standard installer and launcher use Rosetta by default.
-The experiment uses the default .NET PGO settings. The 0.1.12 DMG includes
-these commands, but they were not tested in that release. To test a development DMG using the
+The experiment uses the default .NET PGO settings. The DMG includes these commands
+since 0.1.12, but they were not tested in 0.1.12 or 0.1.13. To test a development DMG using the
 npm CLI, pass `--dmg /path/to/build.dmg`.
 The experiment loads a quit guard for the tested Designer 10.5.2 assembly. It handles
 the two known file-watcher exceptions during WPF shutdown and leaves normal watcher

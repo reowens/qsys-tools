@@ -7,7 +7,7 @@ import path from 'node:path';
 import { Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 
-export const CLI_VERSION = '0.1.12';
+export const CLI_VERSION = '0.1.13';
 
 export interface ReleaseInfo {
   version: string;
@@ -19,11 +19,11 @@ export interface ReleaseInfo {
 }
 
 export const DEFAULT_RELEASE: ReleaseInfo = {
-  version: '0.1.12',
-  tag: 'qsys-mac-installer-v0.1.12',
+  version: '0.1.13',
+  tag: 'qsys-mac-installer-v0.1.13',
   assetName: 'qsys-mac-installer.dmg',
-  url: 'https://github.com/reowens/qsys-tools/releases/download/qsys-mac-installer-v0.1.12/qsys-mac-installer.dmg',
-  sha256: '4aaa5351c374a8b8732800ecd99eefe7a82a74fd46b2911dfc7cb4b54f0c4d06',
+  url: 'https://github.com/reowens/qsys-tools/releases/download/qsys-mac-installer-v0.1.13/qsys-mac-installer.dmg',
+  sha256: 'ce57417a36b723e8c8fbccf5356e9c8300f28101e4ca621838ef1e8138f67785',
   installerApp: 'Q-SYS Mac Installer.app',
 };
 

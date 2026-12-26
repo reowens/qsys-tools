@@ -6,8 +6,8 @@ or the macOS app payload; it downloads the GitHub Release DMG, verifies its
 SHA-256 checksum, mounts it, and delegates to the bundled `qsys-mac` helper.
 
 The current bootstrapper pins
-[`qsys-mac-installer 0.1.12`](https://github.com/reowens/qsys-tools/releases/tag/qsys-mac-installer-v0.1.12)
-with SHA-256 `4aaa5351c374a8b8732800ecd99eefe7a82a74fd46b2911dfc7cb4b54f0c4d06`.
+[`qsys-mac-installer 0.1.13`](https://github.com/reowens/qsys-tools/releases/tag/qsys-mac-installer-v0.1.13)
+with SHA-256 `ce57417a36b723e8c8fbccf5356e9c8300f28101e4ca621838ef1e8138f67785`.
 
 You still provide your own Q-SYS Designer Windows installer from QSC.
 
@@ -55,7 +55,7 @@ open -a "Q-SYS Mac Installer"
 The DMG is cached at:
 
 ```text
-~/Library/Caches/qsys-mac/qsys-mac-installer-0.1.12.dmg
+~/Library/Caches/qsys-mac/qsys-mac-installer-0.1.13.dmg
 ```
 
 If the cached file is missing or does not match the pinned SHA-256 checksum,
@@ -70,7 +70,7 @@ npx qsys-mac --dmg packages/qsys-mac-installer/dist/qsys-mac-installer.dmg statu
 ```
 
 The DMG also accepts `install-experimental` and `launch-experimental`, which run Designer
-without Rosetta. They are experimental and were not tested in the 0.1.12 release.
+without Rosetta. They are experimental and were not tested in the 0.1.12 or 0.1.13 release.
 The experiment requires a separately downloaded, signed ARM64 MetalSharp Wine 9.0 app
 and uses a separate Wine prefix. See the installer README for the commands and
 the [upstream download](https://github.com/metalsharp/MetalSharp-Wine/releases/tag/v9.0).

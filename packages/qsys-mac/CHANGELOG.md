@@ -6,6 +6,19 @@ this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+## [0.1.13] - 2026-12-25
+
+### Changed
+
+- `DEFAULT_RELEASE` now points at the `qsys-mac-installer 0.1.13` signed DMG. To get it on an existing
+  installation, run `install` again with your QSC installer.
+
+### Fixed
+
+- With the same DMG, nothing from Designer keeps running after a crash that also takes down Wine's server.
+  `qsys-mac remove` stops such leftovers too.
+- The README listed the checksum of an older DMG. The command itself always checked the right one.
+
 ## [0.1.12] - 2026-12-24
 
 ### Changed
