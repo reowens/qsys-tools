@@ -2,6 +2,20 @@
 
 ## [Unreleased]
 
+## [0.1.6] - 2026-12-25
+
+### Fixed
+
+- Dragging a file from another application onto an open design no longer freezes Designer. The cause was in
+  Wine, so `install` now replaces one Wine file with a fixed copy. **Run `install` again with the same QSC ZIP
+  to get it**; Wine is not downloaded again. `doctor` says whether the fix is installed. The changed file is
+  licensed under LGPL-2.1-or-later; `wine/README.md` has the change and its source.
+
+### Known problem
+
+- Now and then Designer's window closes but its process does not end, so `launch` keeps waiting. No work is
+  lost. It also happens without the fixed Wine file.
+
 ## [0.1.5] - 2026-12-25
 
 ### Added

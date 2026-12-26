@@ -8,6 +8,7 @@ import fcntl
 import hashlib
 import importlib.util
 import json
+import lzma
 import os
 from pathlib import Path
 import platform
@@ -32,6 +33,10 @@ DOTNET_VERSION = '10.0.14'
 WINE_ARTIFACT = (
     'https://dl.winehq.org/wine-builds/ubuntu/pool/main/w/wine-staging/wine-staging_11.20~resolute-1_amd64.deb',
     'sha256', '0429ca26cf940f78ae17bf5279779dffdc675878f07180c570bf9a34cdeb24c1')
+# WineHQ's build can hang Designer when a file is dragged onto it. wine/README.md describes the fixed copy.
+WIN32U = Path('toolchain/opt/wine-staging/lib/wine/x86_64-unix/win32u.so')
+WIN32U_WINEHQ = '149fe923836d16f85e800b76869d8c35f4e75d59df6499d1ccbbdafab9c803f4'
+WIN32U_FIXED = '58a14a833127ce3e266754481f3c72adf6faa03f9ad8d0fda0f4b37a1dc91533'
 RUNTIMES = [
     ('https://builds.dotnet.microsoft.com/dotnet/WindowsDesktop/10.0.14/windowsdesktop-runtime-10.0.14-win-x64.zip',
      'sha512', '3214913702264452ac4b283b6fb2f6c14ab748cea36c7561608245c4a7d8cc10436a160032038865d039a016eab4975f65f1ae906de7615953fbec760f764ac4'),
@@ -161,6 +166,11 @@ def support_paths():
         return installed, installed / 'fonts'
     mac = Path(__file__).resolve().parents[2] / 'qsys-mac-installer'
     return mac / 'lib', mac / 'assets/fonts/selawik'
+
+
+def wine_fix_path(support):
+    installed = support / 'wine'
+    return installed if installed.is_dir() else Path(__file__).resolve().parents[1] / 'wine'
 
 
 def wine_paths(root):
@@ -472,6 +482,7 @@ def integration(root, support, fonts):
             (staged / 'support').mkdir(exist_ok=True)
             shutil.copy2(support / name, staged / 'support' / name)
         shutil.copytree(fonts, staged / 'support/fonts')
+        shutil.copytree(wine_fix_path(support), staged / 'support/wine')
         previous = root / f'libexec.previous-{uuid.uuid4().hex}'
         if libexec.exists():
             libexec.rename(previous)
@@ -563,6 +574,24 @@ def commit_prefix(root, stage, integrate):
         say(f'Previous prefix retained for recovery: {previous}')
 
 
+def fix_wine(root, support):
+    """Replace WineHQ's win32u.so with the fixed copy. Existing toolchains get it too, without a new download."""
+    target = root / WIN32U
+    current = digest(target)
+    if current == WIN32U_FIXED:
+        return
+    if current != WIN32U_WINEHQ:
+        raise RuntimeError(f'{target} is not the file from Wine {WINE_VERSION}; it was left as it is. '
+                           f'To get a fresh copy of Wine, rename {root / "toolchain"} and run install again')
+    try:
+        content = lzma.decompress((wine_fix_path(support) / 'win32u.so.xz').read_bytes())
+    except lzma.LZMAError:
+        content = b''
+    if hashlib.sha256(content).hexdigest() != WIN32U_FIXED:
+        raise RuntimeError('The fixed win32u.so in this package is damaged; reinstall qsys-linux')
+    atomic_text(target, content, target.stat().st_mode & 0o777)
+
+
 def install(args):
     host_check()
     display_check()
@@ -573,8 +602,9 @@ def install(args):
     source = Path(args.installer).expanduser().resolve()
     root = args.data_dir
     support, fonts = support_paths()
-    if not (support / 'assemble-msi.py').is_file() or not (fonts / 'selawk.ttf').is_file():
-        raise RuntimeError('MSI/font support files are missing from this checkout/install')
+    if (not (support / 'assemble-msi.py').is_file() or not (fonts / 'selawk.ttf').is_file()
+            or not (wine_fix_path(support) / 'win32u.so.xz').is_file()):
+        raise RuntimeError('MSI, font or Wine support files are missing from this checkout/install')
     root.parent.mkdir(parents=True, exist_ok=True)
     if min(shutil.disk_usage(root.parent).free, shutil.disk_usage(tempfile.gettempdir()).free) < 12 * 1024**3:
         raise RuntimeError('Installation needs 12 GiB free in the data and temporary filesystems for peak extraction space')
@@ -594,6 +624,7 @@ def install(args):
                 say(f'Install log: {log_path}')
                 say('Preparing verified Wine and Ubuntu extraction tools')
                 bootstrap(root, downloads, log)
+                fix_wine(root, support)
                 for elf in [wine, root / 'toolchain/usr/bin/msiinfo']:
                     result = run(['ldd', elf], env=env, capture_output=True, text=True)
                     if 'not found' in result.stdout:
@@ -856,6 +887,8 @@ def doctor(args):
     say('X11 display: accessible')
     wine, _ = wine_paths(root)
     say('Wine: ' + run([wine, '--version'], capture_output=True, text=True).stdout.strip())
+    say('Fix for files dragged onto Designer: ' + ('installed' if digest(root / WIN32U) == WIN32U_FIXED else
+        'not installed; run install again with your QSC ZIP'))
     percent, desktop = manifest(root).get('scale_percent', 100), desktop_scale()
     say(f'UI scale: {percent}%' + (f'; the desktop asks for {desktop}%' if desktop else '; the desktop scale could not be read')
         + ('; run "qsys-linux scale auto" to match it' if desktop and desktop != percent else ''))

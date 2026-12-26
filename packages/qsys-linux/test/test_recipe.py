@@ -5,6 +5,7 @@ import hashlib
 import importlib.util
 import io
 import json
+import lzma
 import struct
 import zlib
 import os
@@ -600,6 +601,64 @@ pathlib.Path({str(pid_file)!r}).write_text(str(design.pid))
             with self.assertRaises(argparse.ArgumentTypeError):
                 recipe.scale_percent(value)
         self.assertEqual(recipe.scale_percent('200'), 200)
+
+    def wine_toolchain(self, content=b'from WineHQ'):
+        """A toolchain as 0.1.5 left it, and a package whose fix is b'fixed'. The hashes are set to match."""
+        target = self.root / 'managed'
+        file = target / recipe.WIN32U
+        file.parent.mkdir(parents=True)
+        file.write_bytes(content)
+        file.chmod(0o755)
+        wine = recipe.wine_paths(target)[0]
+        wine.parent.mkdir(parents=True)
+        wine.write_text('wine')
+        (target / 'toolchain/qsys-toolchain.json').write_text(json.dumps({'wine': recipe.WINE_VERSION, 'packages': []}))
+        support = self.root / 'support'
+        (support / 'wine').mkdir(parents=True)
+        (support / 'wine/win32u.so.xz').write_bytes(lzma.compress(b'fixed'))
+        for name, value in [('WIN32U_WINEHQ', b'from WineHQ'), ('WIN32U_FIXED', b'fixed')]:
+            change = patch.object(recipe, name, hashlib.sha256(value).hexdigest())
+            change.start()
+            self.addCleanup(change.stop)
+        return target, support, file
+
+    def test_wine_fix_reaches_an_existing_toolchain_without_a_download(self):
+        target, support, file = self.wine_toolchain()
+        with patch.object(recipe, 'artifact', side_effect=AssertionError('downloaded Wine again')):
+            recipe.bootstrap(target, self.root / 'downloads', None)
+            recipe.fix_wine(target, support)
+        self.assertEqual(file.read_bytes(), b'fixed')
+        self.assertEqual(file.stat().st_mode & 0o777, 0o755)
+        self.assertEqual([p.name for p in file.parent.iterdir()], ['win32u.so'])
+
+    def test_wine_fix_leaves_a_fixed_file_alone(self):
+        target, support, file = self.wine_toolchain(b'fixed')
+        (support / 'wine/win32u.so.xz').unlink()
+        before = file.stat()
+        recipe.fix_wine(target, support)
+        self.assertEqual((file.stat().st_ino, file.stat().st_mtime_ns), (before.st_ino, before.st_mtime_ns))
+
+    def test_wine_fix_refuses_a_file_it_does_not_know(self):
+        target, support, file = self.wine_toolchain(b'built by the user')
+        with self.assertRaisesRegex(RuntimeError, 'left as it is'):
+            recipe.fix_wine(target, support)
+        self.assertEqual(file.read_bytes(), b'built by the user')
+
+    def test_a_damaged_wine_fix_changes_nothing(self):
+        target, support, file = self.wine_toolchain()
+        (support / 'wine/win32u.so.xz').write_bytes(lzma.compress(b'something else'))
+        with self.assertRaisesRegex(RuntimeError, 'damaged'):
+            recipe.fix_wine(target, support)
+        (support / 'wine/win32u.so.xz').write_bytes(b'not xz')
+        with self.assertRaisesRegex(RuntimeError, 'damaged'):
+            recipe.fix_wine(target, support)
+        self.assertEqual(file.read_bytes(), b'from WineHQ')
+
+    def test_the_shipped_wine_fix_is_the_tested_file(self):
+        packed = RECIPE.parents[1] / 'wine/win32u.so.xz'
+        self.assertEqual(hashlib.sha256(lzma.decompress(packed.read_bytes())).hexdigest(), recipe.WIN32U_FIXED)
+        self.assertIn(recipe.WIN32U_FIXED, (packed.parent / 'README.md').read_text())
+        self.assertIn(recipe.WIN32U_WINEHQ, (packed.parent / 'README.md').read_text())
 
     def test_failed_install_preserves_prior_prefix(self):
         target = self.root / 'managed'
