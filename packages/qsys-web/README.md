@@ -45,6 +45,7 @@ Designer and your designs for the next `start`.
 - One session at a time, for one person. The viewer accepts connections from its own
   computer only, so do not put it on a network or the internet.
 - Designer runs inside Docker's network. It may not find a Core on your network.
-- Designer always opens maximized at 1200 × 800, and its window cannot be resized.
+- The desktop is always 1200 × 800, and Designer opens maximized in it. Double-click its
+  title bar to make the window smaller.
 - Some dialogs, such as **File > Design Properties**, open with a black band
   along the right and bottom edges. It covers nothing in the dialog.
