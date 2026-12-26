@@ -33,7 +33,8 @@ and is also at [WineHQ](https://dl.winehq.org/wine-builds/ubuntu/pool/main/w/win
 | WineHQ's `win32u.so` | `149fe923836d16f85e800b76869d8c35f4e75d59df6499d1ccbbdafab9c803f4` |
 | The changed `win32u.so` | `58a14a833127ce3e266754481f3c72adf6faa03f9ad8d0fda0f4b37a1dc91533` |
 
-To build it, put the archive in a folder named `source` and run this from here:
+To build it, put the archive in a folder named `source` and run this from here. GitHub can change the `~` in the
+name when it stores the file; keep the name shown in the table.
 
 ```sh
 docker build -t qsys-win32u-builder - < Dockerfile
