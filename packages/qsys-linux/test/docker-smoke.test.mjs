@@ -185,7 +185,9 @@ async function retained(f, receipt, reason, extraVolumes = []) {
   const message = receipt.cleanupErrors.find(e => e.startsWith('Retaining qsys-smoke-'));
   assert.match(message, reason);
   assert.ok(message.includes(`docker --context 'remote existing' cp ${containers[0]}:/artifacts/.`));
-  assert.ok(message.includes(`label=io.qsys.docker-smoke.run=${receipt.runId}`));
+  // Other containers of the run can survive too, for example after a daemon crash, and they keep its volumes in use.
+  assert.ok(message.includes(`rm --force --volumes $(docker --context 'remote existing' ps --all --quiet --filter label=io.qsys.docker-smoke.run=${receipt.runId})`));
+  assert.ok(message.includes(`volume ls --quiet --filter label=io.qsys.docker-smoke.run=${receipt.runId}`));
 }
 
 test('option validation and resource sizes', () => {

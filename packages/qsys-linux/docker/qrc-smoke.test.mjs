@@ -3,7 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import net from 'node:net';
 import { QrcClient } from '../../qsys-qrc/dist/index.js';
-import { runQrcSmoke } from './qrc-smoke.mjs';
+import { readControls, runQrcSmoke } from './qrc-smoke.mjs';
 
 async function wireRun(options = {}) {
   let gain = -17, pending = false;
@@ -21,7 +21,7 @@ async function wireRun(options = {}) {
         let result = true;
         if (method === 'StatusGet') result = { IsEmulator: options.emulator !== false, State: 'Active' };
         if (method === 'Component.GetComponents') result = options.missing ? [] : [{ Name: 'Levels' }];
-        if (method === 'Component.GetControls' || method === 'Component.Get') result = { Name: 'Levels', Controls: [{ Name: 'gain', Value: gain }] };
+        if (method === 'Component.GetControls' || method === 'Component.Get') result = { Name: 'Levels', Controls: [{ Name: 'gain', Value: gain, String: `${gain}dB` }] };
         if (method === 'Component.Set') {
           gain = params.Controls[0].Value;
           pending = true;
@@ -40,7 +40,7 @@ async function wireRun(options = {}) {
   });
   await new Promise(r => server.listen(0, '127.0.0.1', r));
   try {
-    const receipt = await runQrcSmoke({ QrcClient, port: server.address().port });
+    const receipt = await (options.run ?? runQrcSmoke)({ QrcClient, port: server.address().port, request: options.request });
     return { receipt, calls, gain };
   } finally {
     await new Promise(r => server.close(r));
@@ -73,4 +73,14 @@ test('failure after mutation still restores gain and destroys group', async () =
 });
 test('external targets rejected before client construction', async () => {
   await assert.rejects(runQrcSmoke({ QrcClient, host: '192.0.2.1' }), /loopback/);
+});
+test('read mode returns the named controls and writes nothing', async () => {
+  const { receipt, calls } = await wireRun({ run: readControls, request: 'Levels:gain' });
+  assert.deepEqual(receipt, { gain: '-17dB' });
+  assert.ok(!calls.some(c => c.method === 'Component.Set' || c.method.startsWith('ChangeGroup.')));
+});
+test('read mode refuses a real Core, an absent control and an empty list', async () => {
+  await assert.rejects(wireRun({ run: readControls, request: 'Levels:gain', emulator: false }), /IsEmulator/);
+  await assert.rejects(wireRun({ run: readControls, request: 'Levels:nope' }), /no control nope/);
+  await assert.rejects(wireRun({ run: readControls, request: 'Levels:' }), /--read takes/);
 });

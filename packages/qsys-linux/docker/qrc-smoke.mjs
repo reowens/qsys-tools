@@ -106,20 +106,46 @@ export async function runQrcSmoke({ QrcClient, host = '127.0.0.1', port = 1710 }
   return result;
 }
 
+// Print named controls of one component as JSON. Never writes.
+export async function readControls({ QrcClient, host = '127.0.0.1', port = 1710, request }) {
+  const [component, list] = request.split(':');
+  const names = list?.split(',').filter(Boolean) ?? [];
+  assert.ok(component && names.length, '--read takes <component>:<control>[,<control>]');
+  const client = new QrcClient({ host, port, reconnect: false, requestTimeoutMs: 5000 });
+  client.on('error', () => {});
+  try {
+    await client.connect();
+    assert.equal((await client.statusGet()).IsEmulator, true, 'StatusGet.IsEmulator must be true');
+    const { Controls = [] } = await client.getComponentControls(component);
+    return Object.fromEntries(names.map(name => {
+      const control = Controls.find(c => c.Name === name);
+      assert.ok(control, `${component} has no control ${name}`);
+      return [name, String(control.String ?? '')];
+    }));
+  } finally { client.close(); }
+}
+
 export async function main(argv = process.argv.slice(2)) {
   let output = '/artifacts/qrc.json';
   let result;
   try {
     const { values } = parseArgs({ args: argv, options: {
       host: { type: 'string', default: '127.0.0.1' }, port: { type: 'string', default: '1710' },
-      output: { type: 'string', default: output },
+      output: { type: 'string', default: output }, read: { type: 'string' },
     } });
+    if (values.read) {
+      assert.equal(values.host, '127.0.0.1', 'Only literal IPv4 loopback is allowed');
+      const { QrcClient } = await import('qsys-qrc');
+      console.log(JSON.stringify(await readControls({ QrcClient, host: values.host, port: Number(values.port), request: values.read })));
+      return 0;
+    }
     output = values.output;
     assert.equal(values.host, '127.0.0.1', 'Only literal IPv4 loopback is allowed');
     const { QrcClient } = await import('qsys-qrc'); // installed locally under /opt/qsys-test/node_modules
     result = await runQrcSmoke({ QrcClient, host: values.host, port: Number(values.port) });
     result.versions.node = process.version;
   } catch (error) {
+    if (argv.some(arg => arg.startsWith('--read'))) { console.error(String(error.message ?? error)); return 1; }
     result = { schemaVersion: 1, status: 'failed', cases: [{ name: 'qrc-setup', status: 'failed', reason: String(error.message ?? error) }], versions: { node: process.version }, timings: {}, artifacts: {} };
   }
   await mkdir(dirname(resolve(output)), { recursive: true });

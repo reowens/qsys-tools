@@ -204,6 +204,10 @@ pnpm docker:smoke --installer "/path/to/installer.zip" \
   --design "/path/to/disposable design.qsys" \
   --artifacts "../artifacts/docker-basic" --profile basic
 
+# The full profile builds its own test content, so it needs no design.
+pnpm docker:smoke --installer "/path/to/installer.zip" \
+  --artifacts "../artifacts/docker-full" --profile full
+
 # Apple Silicon Docker Desktop: explicit experimental QEMU/Wine UI mode.
 pnpm docker:smoke --execution hybrid-qemu --emulator "/private/path/qemu-x86_64" \
   --installer "/path/to/installer.zip" --design "/path/to/disposable design.qsys" \
@@ -297,8 +301,11 @@ they do not establish a passing result. Keep the private artifact directory inta
 until inspection/recovery is complete.
 Logs and
 screenshots may contain your private design. Keep the entire output directory
-private. An unavailable or unimplemented required check must remain visible:
-`--profile full` fails for incomplete coverage. A basic pass covers only the
+private. A failed or skipped required check stays visible and fails the run.
+`--profile full` starts from an empty design. It places and wires components,
+types and pastes Lua, and adds a UCI button. It then saves, reopens in a fresh
+process, starts Emulate and checks the result over QRC. It works at 100% scale
+with Designer 10.5.1 and 10.5.2. A basic pass covers only the
 checks recorded in its result. Container tests do not establish host clipboard,
 HiDPI, USB, real Core deployment or native Mac app behavior.
 

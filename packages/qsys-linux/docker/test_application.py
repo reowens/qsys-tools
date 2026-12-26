@@ -50,7 +50,7 @@ class ReceiptTests(unittest.TestCase):
 
     def test_basic_launch_is_explicitly_reduced(self):
         cases = [{'name': name, 'status': 'passed'} for name in smoke.REQUIRED_BASIC]
-        cases += [{'name': name, 'status': 'skipped'} for name in (*smoke.FIXTURE_CASES, *smoke.FULL_GAPS)]
+        cases += [{'name': name, 'status': 'skipped'} for name in (*smoke.FIXTURE_CASES, *smoke.FULL_CASES)]
         self.assertEqual(smoke.overall(cases, 'basic', False), 'passed')
         self.assertEqual(smoke.overall(cases, 'basic', True), 'incomplete')
         self.assertEqual(smoke.overall(cases, 'full', False), 'incomplete')
@@ -58,10 +58,45 @@ class ReceiptTests(unittest.TestCase):
     def test_full_cannot_pass_without_content_assertions(self):
         cases = [{'name': name, 'status': 'passed'} for name in (*smoke.REQUIRED_BASIC, *smoke.FIXTURE_CASES)]
         self.assertEqual(smoke.overall(cases, 'full', True), 'incomplete')
-        cases += [{'name': name, 'status': 'skipped'} for name in smoke.FULL_GAPS]
+        cases += [{'name': name, 'status': 'skipped'} for name in smoke.FULL_CASES]
         self.assertEqual(smoke.overall(cases, 'full', True), 'incomplete')
         cases.append({'name': 'cleanup', 'status': 'failed'})
         self.assertEqual(smoke.overall(cases, 'full', True), 'failed')
+
+    def test_full_needs_every_content_case_and_no_design(self):
+        names = (*smoke.REQUIRED_BASIC, *smoke.FIXTURE_CASES, *smoke.FULL_CASES)
+        for bad in smoke.FULL_CASES:
+            for status, expected in (('skipped', 'incomplete'), ('failed', 'failed')):
+                cases = [{'name': n, 'status': status if n == bad else 'passed'} for n in names]
+                self.assertEqual(smoke.overall(cases, 'full', False), expected, bad)
+        self.assertEqual(smoke.overall([{'name': n, 'status': 'passed'} for n in names], 'full', False), 'passed')
+
+    def content_app(self, tmp, *replies):
+        import argparse
+        app = smoke.Smoke(argparse.Namespace(artifacts=Path(tmp), profile='full', design=None))
+        app.click, app.snapshot = Mock(), Mock()
+        app.qrc_read = Mock(side_effect=replies)
+        return app
+
+    def test_changed_or_broken_script_fails(self):
+        good = {'code': 'a\r\nb', 'script.status': 'OK', 'script.error.count': '0'}
+        with tempfile.TemporaryDirectory() as tmp:
+            self.content_app(tmp, good).script_saved('X', 'a\nb')
+            for bad in ({'code': 'a\nb\n'}, {'code': 'a b'}, {'script.status': 'Fault'}, {'script.error.count': '1'}):
+                with self.assertRaises(RuntimeError):
+                    self.content_app(tmp, {**good, **bad}).script_saved('X', 'a\nb')
+
+    def test_only_the_wired_value_counts(self):
+        stamp = '2026-12-26T03:37:32.027'
+        self.assertTrue(smoke.WIRED_LOG.search(stamp + 'in1=42.0 in2=0.0'))
+        for line in ('in1=0.0 in2=0.0', 'in1=42.0 in2=43.0', 'in1=42.5 in2=0.0', 'in1=42.0 in2=0.5', 'Starting Script'):
+            self.assertIsNone(smoke.WIRED_LOG.search(stamp + line), line)
+
+    def test_uci_fails_when_the_click_beside_the_button_works(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(smoke.time, 'sleep'):
+            self.content_app(tmp, *({'mute': m} for m in ('unmuted', 'unmuted', 'muted', 'unmuted'))).uci_render()
+            with self.assertRaisesRegex(RuntimeError, 'empty part'):
+                self.content_app(tmp, {'mute': 'unmuted'}, {'mute': 'muted'}).uci_render()
 
     def test_missing_packaged_cli_writes_failure_and_all_missing_cases(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -76,7 +111,7 @@ class ReceiptTests(unittest.TestCase):
             self.assertEqual(cases['cli-help']['status'], 'failed')
             self.assertEqual(cases['lua-edit']['status'], 'skipped')
             self.assertEqual(cases['qrc']['status'], 'skipped')
-            self.assertIn('Lua', cases['lua-edit']['reason'])
+            self.assertIn('Not attempted', cases['lua-edit']['reason'])
 
     def test_cleanup_terminates_only_its_process_group(self):
         import subprocess

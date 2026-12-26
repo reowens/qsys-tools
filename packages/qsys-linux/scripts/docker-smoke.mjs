@@ -658,7 +658,7 @@ export async function runSmoke(options = {}) {
         const reason = testUnverified ? 'the container could not be inspected, so it was not stopped and its artifacts were not exported'
           : stopped ? 'its artifacts were not exported' : 'its stop was not confirmed, so it may still be running and its artifacts were not exported';
         const cli = `docker${context ? ` --context '${context}'` : ''}`;
-        cleanupErrors.push(`Retaining ${testContainer} and this run's volumes: ${reason}. They include the installer and any design. To recover, run: ${cli} stop ${testContainer}; ${cli} cp ${testContainer}:/artifacts/. <empty directory>. Then remove them: ${cli} rm --volumes ${testContainer}; ${cli} volume rm $(${cli} volume ls --quiet --filter label=${label}=${id})`);
+        cleanupErrors.push(`Retaining ${testContainer} and this run's volumes: ${reason}. They include the installer and any design. To recover, run: ${cli} stop ${testContainer}; ${cli} cp ${testContainer}:/artifacts/. <empty directory>. Then remove everything from this run, including its hold on the cache: ${cli} rm --force --volumes $(${cli} ps --all --quiet --filter label=${label}=${id}); ${cli} volume rm $(${cli} volume ls --quiet --filter label=${label}=${id})`);
       }
       for (const resource of [...owned].reverse()) {
         if (retain && (resource.type === 'volume' || resource.name === testContainer)) {

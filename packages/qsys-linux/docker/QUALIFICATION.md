@@ -4,7 +4,7 @@ Run new workspace Linux qualification in isolated containers on p3 with their ow
 
 The source checkout's `docker:smoke` runner supports native amd64 execution and
 an explicit experimental `hybrid-qemu` mode on ARM64 engines. Both use the same
-actual Designer basic/fixture checks. Full-profile coverage remains incomplete.
+actual Designer basic/fixture checks. The full profile adds content checks, described below.
 See the package README for commands and resource admission requirements.
 
 ## Integrated basic qualification, 2026-10-30

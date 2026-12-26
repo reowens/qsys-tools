@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Packaged Designer acceptance. No vendor payload or fixture is bundled.
 
-Full remains incomplete until Lua editor, UCI and schematic content assertions
-are implemented. Screenshots prove rendering only, never those missing checks.
+The full profile builds its own content in an empty design: 2 wired Control
+Scripts, a Gain and a UCI. It then saves, reopens in a fresh process and checks
+the result over QRC in Emulate. Screenshots prove rendering only and never stand
+in for those checks.
 """
 import argparse
 import ctypes as C
@@ -26,12 +28,17 @@ import zlib
 DATA = Path('/work/qsys-designer')
 REQUIRED_BASIC = ('cli-help', 'install', 'doctor', 'launch', 'render', 'resize')
 FIXTURE_CASES = ('save-dialog', 'dialog-clipboard', 'save', 'open-dialog', 'reopen', 'emulate', 'qrc')
-FULL_GAPS = {
-    'lua-edit': 'No stable Lua editor locator and persisted script content assertion implemented',
-    'lua-clipboard': 'Dialog clipboard check does not establish clipboard operation inside the Lua editor',
-    'uci-render': 'No stable UCI selection locator or UCI-specific content assertion implemented',
-    'schematic-edit': 'No deterministic schematic placement/wiring and persisted-result assertion implemented',
-}
+FULL_CASES = ('build-content', 'lua-edit', 'lua-clipboard', 'schematic-edit', 'uci-render')
+MENU_VERSIONS = ('10.5.1', '10.5.2')
+# The Gain is named Levels because qrc-smoke.mjs reads and writes Levels.gain.
+SOURCE, TARGET, GAIN = 'SmokeSource', 'SmokeTarget', 'Levels'
+# Typed one key at a time, with a wrong digit corrected on the way (see build_content).
+TYPED_LUA = 'Controls.Outputs[1].Value = 42\nControls.Outputs[2].Value = 43'
+# Pasted. Only input 1 is wired, so input 2 must stay at 0 although the source also sets output 2.
+PASTED_LUA = ("t = Timer.New()\n"
+              "t.EventHandler = function() print('in1=' .. Controls.Inputs[1].Value .. ' in2=' .. Controls.Inputs[2].Value) end\n"
+              "t:Start(1)\n")
+WIRED_LOG = re.compile(r'in1=42(\.0)? in2=0(\.0)?\s*$')
 
 
 class Skip(Exception):
@@ -43,7 +50,7 @@ def overall(cases, profile, has_design):
     if has_design or profile == 'full':
         required.update(FIXTURE_CASES)
     if profile == 'full':
-        required.update(FULL_GAPS)
+        required.update(FULL_CASES)
     states = {c['name']: c['status'] for c in cases}
     if any(c['status'] == 'failed' for c in cases):
         return 'failed'
@@ -438,7 +445,7 @@ class Smoke:
         if listening():
             raise RuntimeError('QRC port already listening before Emulate; refusing an ambiguous target')
         installation = self.result['versions'].get('installation', {})
-        if installation.get('designer') not in ('10.5.1', '10.5.2') or installation.get('scale_percent') != 100:
+        if installation.get('designer') not in MENU_VERSIONS or installation.get('scale_percent') != 100:
             raise RuntimeError('File-menu automation requires Designer 10.5.1 or 10.5.2 at 100% scale')
         self.activate(self.window)
         # Use the pinned File menu layout; function keys are unreliable under Wine.
@@ -479,6 +486,166 @@ class Smoke:
                 self.result['qrc'] = json.loads(output.read_text())
         if self.result.get('qrc', {}).get('status') != 'passed':
             raise RuntimeError('QRC receipt absent or not passed')
+
+    def click(self, x, y, count=1):
+        self.run(['xdotool', 'mousemove', '--window', self.window, x, y])
+        time.sleep(0.2)
+        self.run(['xdotool', 'click', '--repeat', count, '--delay', 120, 1])
+        time.sleep(0.8)
+
+    def drag(self, x1, y1, x2, y2):
+        self.run(['xdotool', 'mousemove', '--window', self.window, x1, y1])
+        time.sleep(0.5)
+        self.run(['xdotool', 'mousedown', 1])
+        try:
+            time.sleep(0.5)
+            for step in range(1, 21):
+                self.run(['xdotool', 'mousemove', '--window', self.window, x1 + (x2 - x1) * step // 20, y1 + (y2 - y1) * step // 20])
+                time.sleep(0.06)
+            time.sleep(0.7)
+        finally:
+            self.run(['xdotool', 'mouseup', 1])
+        time.sleep(1.5)
+
+    def type(self, text):
+        self.run(['xdotool', 'type', '--delay', 60, text])
+        time.sleep(0.4)
+
+    def place(self, search, row, at, name, access_row):
+        """Drag a component in, then set its code name and allow external access so QRC can see it."""
+        self.click(1280, 590)
+        self.key('ctrl+a')
+        self.type(search)
+        time.sleep(2)
+        self.drag(1220, row, *at)
+        self.click(1355, access_row - 15)
+        self.key('ctrl+a')
+        self.type(name)
+        self.key('Return')
+        self.click(1431, access_row)
+        self.click(1303, access_row + 28)  # All, External, None, Script
+
+    def edit_script(self, at):
+        self.click(341, 68)  # Page 1 tab
+        self.click(*at, count=2)
+        time.sleep(4)
+        self.click(700, 400)
+
+    def close_notice(self, timeout):
+        """A fresh install shows a modal notice a few seconds after opening. It takes every click until it closes."""
+        pattern = r'^Performance Data Collection'
+        try:
+            window = wait_for(lambda: self.windows(pattern), timeout, 'no notice')[-1]
+        except RuntimeError:
+            return False
+        self.activate(window)
+        time.sleep(1)
+        self.run(['xdotool', 'mousemove', '--window', window, 590, 15, 'click', 1])  # its close button; it ignores Escape
+        wait_for(lambda: not self.windows(pattern), 15, 'Startup notice did not close')
+        self.activate(self.window)
+        return True
+
+    def build_content(self):
+        """Place, wire, script and add a UCI, with only the mouse, the keyboard and the clipboard."""
+        installation = self.result['versions'].get('installation', {})
+        if installation.get('designer') not in MENU_VERSIONS or installation.get('scale_percent') != 100:
+            raise RuntimeError('Content automation requires Designer 10.5.1 or 10.5.2 at 100% scale')
+        # The positions below were measured in a client of this size.
+        self.activate(self.window)
+        self.run(['xdotool', 'windowsize', self.window, 1440, 900])
+        wait_for(lambda: self.geometry(self.window) == (1440, 900), 15, 'Window did not reach the size the positions need')
+        notice = self.close_notice(20)
+        self.render('blank')
+        self.place('gain', 754, (600, 130), GAIN, 326)
+        self.place('control script', 706, (450, 250), SOURCE, 316)
+        self.place('control script', 706, (750, 250), TARGET, 316)
+        # Source output 1 to target input 1. Designer scrolled the page 12 pixels left after the last placement.
+        self.drag(515, 257, 744, 257)
+        self.snapshot('schematic')
+
+        self.edit_script((490, 290))
+        first, second = TYPED_LUA.split('\n')
+        self.type(first[:-1] + '1')
+        self.key('BackSpace')
+        self.type(first[-1])
+        self.key('Escape')  # close any completion list, so Return cannot accept a suggestion
+        self.key('Return')
+        self.type(second)
+        self.key('Escape')
+        self.click(550, 97)  # Save changes
+
+        self.edit_script((790, 290))
+        self.put_clipboard(PASTED_LUA)
+        self.key('ctrl+v')
+        time.sleep(1)
+        # Copy it back out of the editor. The sentinel stops a Ctrl+C that did nothing from passing.
+        self.put_clipboard('qsys-smoke-copy-must-replace-this-sentinel')
+        self.key('ctrl+a')
+        self.key('ctrl+c')
+        wait_for(lambda: self.run(['xclip', '-selection', 'clipboard', '-out'], check=False).replace('\r\n', '\n') == PASTED_LUA,
+                 10, 'Script did not roundtrip through the Lua editor and X clipboard')
+        self.click(550, 97)
+        self.snapshot('script')
+
+        self.click(341, 68)
+        self.click(150, 809)  # User Control Interfaces
+        self.click(640, 143, count=2)  # open the Gain's panel
+        time.sleep(2)
+        self.click(695, 222)  # its Mute button
+        self.key('ctrl+c')
+        self.click(287, 173)  # new UCI
+        time.sleep(2)
+        self.click(800, 400)
+        self.key('ctrl+v')
+        time.sleep(1)
+        self.click(800, 400)  # drop the pasted button here
+        self.snapshot('uci')
+        return {'components': [GAIN, SOURCE, TARGET], 'closedNotice': notice, 'note': 'Building proves nothing by itself; the cases after reopening check it'}
+
+    def snapshot(self, name):
+        # Diagnostic only.
+        self.run(['import', '-window', self.window, self.out / f'{name}.png'], check=False)
+        self.result['artifacts'][name] = f'{name}.png'
+
+    def qrc_read(self, component, *controls):
+        """Read-only. The helper refuses anything that does not report itself as an emulator."""
+        helper = Path(__file__).with_name('qrc-smoke.mjs')
+        return json.loads(self.run(['node', helper, '--read', component + ':' + ','.join(controls)]))
+
+    def script_saved(self, component, expected):
+        seen = self.qrc_read(component, 'code', 'script.status', 'script.error.count')
+        if seen['code'].replace('\r\n', '\n') != expected:
+            raise RuntimeError(f'{component} script differs after reopening: {seen["code"]!r}')
+        if (seen['script.status'], seen['script.error.count']) != ('OK', '0'):
+            raise RuntimeError(f'{component} script does not run cleanly: {seen}')
+        return {'component': component, 'bytes': len(expected), 'assertion': 'exact script text after a fresh reopen; CRLF read as LF'}
+
+    def schematic_edit(self):
+        last = {}
+        def arrived():
+            last.update(self.qrc_read(TARGET, 'log.history'))
+            return WIRED_LOG.search(last['log.history'])
+        try:
+            wait_for(arrived, 20, 'The wired value did not arrive')
+        except RuntimeError as error:
+            raise RuntimeError(f'{error}: {last}') from error
+        return {'log': last['log.history'], 'assertion': 'output 1 reaches wired input 1; output 2 does not reach unwired input 2'}
+
+    def uci_render(self):
+        mute = lambda: self.qrc_read(GAIN, 'mute')['mute']
+        self.snapshot('uci-emulating')
+        if mute() != 'unmuted':
+            raise RuntimeError('Mute was not off to begin with')
+        self.click(700, 600)
+        time.sleep(1)
+        if mute() != 'unmuted':
+            raise RuntimeError('A click on the empty part of the UCI changed the control')
+        # Emulating adds a 28-pixel status row above the page.
+        self.click(818, 436)
+        wait_for(lambda: mute() == 'muted', 10, 'Clicking the UCI button did not change the control')
+        self.click(818, 436)
+        wait_for(lambda: mute() == 'unmuted', 10, 'Clicking the UCI button again did not change the control back')
+        return {'assertion': 'the reopened UCI button works at its place on the page; a click beside it does nothing'}
 
     def stop_designer(self):
         previous = set(self.windows(r'Q-SYS Designer|Q-Sys Designer')) if self.child else set()
@@ -530,6 +697,7 @@ class Smoke:
             if not self.case('doctor', lambda: self.logged_cli('doctor', 'doctor')):
                 return
             self.case('versions', lambda: self.record_versions())
+            full = self.args.profile == 'full'
             design = None
             if self.args.design:
                 design = Path('/work/input design with spaces.qsys')
@@ -540,32 +708,47 @@ class Smoke:
                     shutil.copyfile(self.args.design, design)
                 if not self.case('stage-design', stage):
                     return
-            if not self.case('launch', lambda: self.launch(design)):
+            # Full starts from an empty design and only opens a supplied one later.
+            if not self.case('launch', lambda: self.launch(None if full else design)):
                 return
             self.case('render', self.render)
             self.case('resize', self.resize)
-            if design:
+            if full and not self.case('build-content', self.build_content):
+                return
+            if design or full:
                 if not self.case('save-dialog', lambda: {'window': self.dialog('ctrl+shift+s', r'^Save As$|^Save (Design|File)')}):
                     return
                 if not self.case('dialog-clipboard', lambda: self.filename('Z:' + str(self.saved).replace('/', '\\'))):
                     return
                 if not self.case('save', self.save):
                     return
+                if not design:
+                    # In-app Open needs a document with another name.
+                    self.source_design = Path('/work/input design with spaces.qsys')
+                    shutil.copyfile(self.saved, self.source_design)
                 if not self.case('open-dialog', lambda: {'window': self.dialog('ctrl+o', r'^Open$|^Open (Design|File)')}):
                     return
                 if not self.case('open-path', lambda: self.filename('Z:' + str(self.source_design).replace('/', '\\'))):
                     return
                 if not self.case('reopen', self.reopen):
                     return
+                if full:
+                    self.close_notice(5)
                 if self.case('emulate', self.emulate):
                     self.case('qrc', self.qrc)
+                    if full:
+                        self.case('lua-edit', lambda: self.script_saved(SOURCE, TYPED_LUA))
+                        self.case('lua-clipboard', lambda: self.script_saved(TARGET, PASTED_LUA))
+                        self.case('schematic-edit', self.schematic_edit)
+                        self.case('uci-render', self.uci_render)
         finally:
             # Cleanup itself is a case: leaked Designer processes must not be reported green.
             self.case('cleanup', self.cleanup)
             present = {c['name'] for c in self.result['cases']}
-            for name in (*REQUIRED_BASIC, *FIXTURE_CASES, *FULL_GAPS):
+            for name in (*REQUIRED_BASIC, *FIXTURE_CASES, *FULL_CASES):
                 if name not in present:
-                    reason = FULL_GAPS.get(name, 'Prerequisite failed or no --design supplied; operation not attempted')
+                    reason = ('Not attempted: it runs only in the full profile, after its prerequisites pass' if name in FULL_CASES
+                              else 'Prerequisite failed or no --design supplied; operation not attempted')
                     self.skip(name, reason)
             for name in ('install.log', 'designer.log'):
                 source = DATA / name
